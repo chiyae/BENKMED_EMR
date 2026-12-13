@@ -1,0 +1,6 @@
+{
+  "name": "OPD Clinic Portal",
+  "description": "A comprehensive clinic management system featuring OPD, ART Clinic (HIV care & viral monitoring), Family Planning (reproductive health), triage vitals, lab testing, automated billing, and integrated pharmacy dispensing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,242 @@
+@import url('https://fonts.googleapis.com/css2?family=PT+Sans:ital,wght@0,400;0,700;1,400;1,700&family=Source+Code+Pro:ital,wght@0,400..700;1,400..700&display=swap');
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-body: "PT Sans", sans-serif;
+  --font-headline: "PT Sans", sans-serif;
+  --font-code: "Source Code Pro", monospace;
+  --font-sans: "PT Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, monospace;
+
+  /* Custom Palette Hex Tokens */
+  --color-grape: #6F2DBD;
+  --color-grape-light: #8D4BD5;
+  --color-amethyst: #A663CC;
+  --color-wisteria: #B298DC;
+  --color-columbia: #B8D0EB;
+  --color-celeste: #B9FAF8;
+
+  /* Custom MediTrack Pro Variable Mapping */
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --color-sidebar-background: hsl(var(--sidebar-background));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-primary: hsl(var(--sidebar-primary));
+  --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
+  --color-sidebar-accent: hsl(var(--sidebar-accent));
+  --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-sidebar-ring: hsl(var(--sidebar-ring));
+}
+
+@layer base {
+  :root {
+    --font-pt-sans: 'PT Sans', sans-serif;
+    --font-source-code-pro: 'Source Code Pro', monospace;
+
+    /* Background: Smooth Columbia Blue & Celeste Tinted backdrop (#E8F2F8 / HSL 205 45% 92.5%) */
+    --background: 205 45% 92.5%;
+    --foreground: 268 40% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 268 40% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 268 40% 12%;
+
+    /* Primary: Grape Lightened by ~40% (#8D4BD5) for smooth viewing */
+    --primary: 268 62% 60%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Secondary: Columbia Blue (#B8D0EB) tinted */
+    --secondary: 212 55% 94%;
+    --secondary-foreground: 268 40% 18%;
+
+    --muted: 263 35% 95%;
+    --muted-foreground: 268 20% 45%;
+
+    /* Accent: Amethyst (#A663CC) */
+    --accent: 278 51% 60%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 212 40% 88%;
+    --input: 212 40% 88%;
+    --ring: 268 62% 60%;
+
+    --radius: 0.5rem;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 268 40% 15%;
+    --sidebar-primary: 268 62% 60%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 263 45% 93%;
+    --sidebar-accent-foreground: 268 60% 25%;
+    --sidebar-border: 212 35% 89%;
+    --sidebar-ring: 268 62% 60%;
+
+    font-family: "PT Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    color-scheme: light;
+  }
+
+  .dark {
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+    --card: 217 33% 17%;
+    --card-foreground: 210 40% 98%;
+    --popover: 217 33% 17%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 268 62% 65%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 217 33% 22%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 215 28% 18%;
+    --muted-foreground: 215 20% 65%;
+
+    --accent: 278 51% 65%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 215 28% 23%;
+    --input: 215 28% 23%;
+    --ring: 268 62% 65%;
+
+    --sidebar-background: 222 47% 11%;
+    --sidebar-foreground: 210 40% 98%;
+    --sidebar-primary: 268 62% 65%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 217 33% 22%;
+    --sidebar-accent-foreground: 210 40% 98%;
+    --sidebar-border: 215 28% 23%;
+    --sidebar-ring: 268 62% 65%;
+
+    color-scheme: dark;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: var(--font-body), "PT Sans", sans-serif;
+    line-height: 1.5;
+    letter-spacing: -0.011em;
+  }
+}
+
+/* Heading font family defaults */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-headline), "PT Sans", sans-serif;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+/* Explicit Typography Utility Classes */
+.font-body, .font-headline {
+  font-family: "PT Sans", sans-serif !important;
+}
+
+.font-code, .font-mono, code, kbd, samp, pre {
+  font-family: "Source Code Pro", monospace !important;
+  letter-spacing: -0.025em;
+}
+
+/* Dynamic text classes linked to variables */
+.text-foreground {
+  color: hsl(var(--foreground));
+}
+
+.text-muted-foreground {
+  color: hsl(var(--muted-foreground));
+}
+
+.text-primary-foreground {
+  color: hsl(var(--primary-foreground));
+}
+
+.text-accent-foreground {
+  color: hsl(var(--accent-foreground));
+}
+
+/* Uniform Form Control Styling */
+input[type="text"],
+input[type="number"],
+input[type="email"],
+input[type="password"],
+input[type="date"],
+input[type="search"],
+select,
+textarea {
+  font-family: var(--font-body), "PT Sans", sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: hsl(var(--muted-foreground));
+  font-weight: 400;
+}
+
+/* Print Styles */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-container, .print-container * {
+    visibility: visible;
+  }
+  .print-container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .hide-on-print,
+  [data-radix-collection-item],
+  button:not(.print-only),
+  .no-print {
+    display: none !important;
+  }
+  .print-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-page-break:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
