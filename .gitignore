@@ -8,3 +8,6 @@ coverage/
 !.env.example
 backups/
 .vercel/
+
+.vercel
+.env*
