@@ -1,9 +1,13 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ path: ['.env.local', '.env'] });
 
-const connectionString = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'];
+const connectionString =
+  process.env['DATABASE_URL_UNPOOLED'] ||
+  process.env['NEON_DATABASE_URL'] ||
+  process.env['DATABASE_URL'] ||
+  process.env['POSTGRES_URL'];
 const sqlHost = process.env['SQL_HOST'];
 const sqlPort = process.env['SQL_PORT'] ? Number(process.env['SQL_PORT']) : 5432;
 const sqlDbName = process.env['SQL_DB_NAME'];

@@ -1,7 +1,9 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
+
+dotenv.config({ path: ['.env.local', '.env'] });
 
 declare global {
   var _postgresPool: Pool | undefined;
@@ -9,17 +11,20 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const connectionString = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'];
+    const connectionString =
+      process.env['NEON_DATABASE_URL'] || process.env['DATABASE_URL'] || process.env['POSTGRES_URL'];
     const useSsl =
       process.env['SQL_SSL'] === 'true' ||
       Boolean(connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1'));
+
+    const poolMax = process.env['VERCEL'] ? 3 : 10;
 
     global._postgresPool = new Pool(
       connectionString
         ? {
             connectionString,
             ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-            max: 10,
+            max: poolMax,
             connectionTimeoutMillis: 15000,
           }
         : {
@@ -29,7 +34,7 @@ export const createPool = () => {
             password: process.env['SQL_PASSWORD'],
             database: process.env['SQL_DB_NAME'],
             ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-            max: 10,
+            max: poolMax,
             connectionTimeoutMillis: 15000,
           }
     );
