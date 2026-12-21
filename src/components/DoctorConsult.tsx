@@ -4,6 +4,7 @@ import PrescriptionPrintModal, { DoctorPrintDocType } from './PrescriptionPrintM
 import LabReportPrintModal from './LabReportPrintModal';
 import PatientHistoryView from './PatientHistoryView';
 import ConsultationWorkspace from './ConsultationWorkspace';
+import type { ConsultationSubmission } from './ConsultationWorkspace';
 import { mergeLabCatalog } from '../utils/labCatalog';
 import {
   Stethoscope,
@@ -33,6 +34,7 @@ interface DoctorConsultProps {
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
   onAddConsultation: (consultation: Omit<Consultation, 'id' | 'consultedAt'>) => void;
+  onAmendConsultation?: (original: Consultation, submission: ConsultationSubmission) => void;
   onAddLabOrder: (patientId: string, testName: string, price: number) => void;
   onAddPrescription: (patientId: string, medications: PrescriptionItem[], price: number) => string; // returns Rx ID
   symptomsList?: string[];
@@ -59,6 +61,7 @@ export default function DoctorConsult({
   insuranceProviders = [],
   clinicSettings,
   onAddConsultation,
+  onAmendConsultation,
   onAddLabOrder,
   onAddPrescription,
   symptomsList = [],
@@ -111,6 +114,8 @@ export default function DoctorConsult({
   // Modals & sub-view state
   const [internalHistoryOpen, setInternalHistoryOpen] = useState(false);
   const isHistoryModalOpen = controlledHistoryOpen !== undefined ? controlledHistoryOpen : internalHistoryOpen;
+  const [historyReturnToConsultation, setHistoryReturnToConsultation] = useState(false);
+  const [editingConsultationId, setEditingConsultationId] = useState<string | null>(null);
   const setIsHistoryModalOpen = (open: boolean) => {
     if (onHistoryOpenChange) {
       onHistoryOpenChange(open);
@@ -156,11 +161,33 @@ export default function DoctorConsult({
 
   const handleSelectPatient = (id: string) => {
     setSelectedPatientId(id);
-    setIsHistoryModalOpen(false);
+    setHistoryReturnToConsultation(false);
+    setEditingConsultationId(null);
+    setIsHistoryModalOpen(true);
     setSelectedLabReport(null);
   };
 
   const currentPatient = patients.find(p => p.id === selectedPatientId);
+  const editingConsultation = consultations.find(
+    (consultation) => consultation.id === editingConsultationId && consultation.patientId === currentPatient?.id
+  );
+  const editingPrescription = editingConsultation?.prescriptionId
+    ? prescriptions.find((prescription) => prescription.id === editingConsultation.prescriptionId)
+    : undefined;
+  const editingDraft: ConsultationDraft | undefined = editingConsultation
+    ? {
+        patientId: editingConsultation.patientId,
+        symptoms: editingConsultation.symptoms,
+        historyOfPresentingComplaint: editingConsultation.historyOfPresentingComplaint,
+        diagnosis: editingConsultation.diagnosis,
+        diagnosisNotes: editingConsultation.diagnosisNotes,
+        notes: editingConsultation.notes,
+        prescribedDrugs: editingPrescription?.medications || [],
+        diagnosisStatus: editingConsultation.diagnosisStatus,
+        visitType: editingConsultation.visitType,
+        sickOffDays: editingConsultation.sickOffDays,
+      }
+    : undefined;
   const currentVitals = vitals.find(v => v.patientId === selectedPatientId);
   const currentLabs = [...labTests.filter(l => l.patientId === selectedPatientId)].sort((a, b) => new Date(b.completedAt || b.orderedAt).getTime() - new Date(a.completedAt || a.orderedAt).getTime());
 
@@ -352,7 +379,7 @@ export default function DoctorConsult({
                   {activeCardFilter === 'all' && 'Active Waiting Queue & Returned Labs'}
                 </h3>
                 <p className="text-xs text-gray-400 dark:text-slate-400 mt-0.5">
-                  Click <span className="font-bold text-blue-600 dark:text-blue-400">View Person</span> on any record to open their clinical consultation file.
+                  Click <span className="font-bold text-blue-600 dark:text-blue-400">View Person</span> to review the patient history.
                 </p>
               </div>
 
@@ -532,8 +559,32 @@ export default function DoctorConsult({
           prescriptions={prescriptions}
           insuranceProviders={insuranceProviders}
           clinicSettings={clinicSettings}
-          onBack={() => setIsHistoryModalOpen(false)}
-          hideHeader={controlledPatientId !== undefined}
+          onBack={() => {
+            setIsHistoryModalOpen(false);
+            if (!historyReturnToConsultation) setSelectedPatientId(null);
+          }}
+          backLabel={historyReturnToConsultation ? 'Back to consultation' : 'Back to patient queue'}
+          onStartConsultation={
+            !historyReturnToConsultation &&
+            activeCardFilter !== 'completed_today' &&
+            activeCardFilter !== 'labs_in_progress' &&
+            consultQueue.some((patient) => patient.id === currentPatient.id)
+              ? () => {
+                  setEditingConsultationId(null);
+                  setIsHistoryModalOpen(false);
+                }
+              : undefined
+          }
+          onAmendConsultation={
+            onAmendConsultation
+              ? (consultationId) => {
+                  setEditingConsultationId(consultationId);
+                  setHistoryReturnToConsultation(false);
+                  setIsHistoryModalOpen(false);
+                }
+              : undefined
+          }
+          hideHeader={false}
           onInspectLabReport={(lab) => {
             setSelectedLabReport(lab);
             setIsLabHistoryModalOpen(true);
@@ -552,11 +603,28 @@ export default function DoctorConsult({
           symptomsList={symptomsList}
           diagnosesList={diagnosesList}
           availableLabs={mergedAvailableLabs}
-          existingDraft={consultationDrafts.find(d => d.patientId === currentPatient.id)}
+          existingDraft={
+            editingConsultation
+              ? editingDraft
+              : consultationDrafts.find((draft) => draft.patientId === currentPatient.id)
+          }
+          editingConsultation={editingConsultation}
           currency={currency}
           consultationFee={consultationFee}
-          onBackToQueue={() => setSelectedPatientId(null)}
-          onOpenPatientHistory={() => setIsHistoryModalOpen(true)}
+          onBackToQueue={() => {
+            setEditingConsultationId(null);
+            setSelectedPatientId(null);
+            setActiveCardFilter('waiting_consult');
+          }}
+          onCancelAmendment={() => {
+            setEditingConsultationId(null);
+            setHistoryReturnToConsultation(false);
+            setIsHistoryModalOpen(true);
+          }}
+          onOpenPatientHistory={() => {
+            setHistoryReturnToConsultation(true);
+            setIsHistoryModalOpen(true);
+          }}
           onOpenLabResultsModal={() => {
             setSelectedLabReport(null);
             setIsLabHistoryModalOpen(true);
@@ -579,6 +647,14 @@ export default function DoctorConsult({
             onSaveConsultationDraft?.(draft);
           }}
           onSubmitConsult={(payload) => {
+            if (editingConsultation) {
+              if (!payload.amendmentReason || !onAmendConsultation) return;
+              onAmendConsultation(editingConsultation, payload);
+              setEditingConsultationId(null);
+              setHistoryReturnToConsultation(false);
+              setIsHistoryModalOpen(true);
+              return;
+            }
             if (payload.orderedLabTests.length > 0) {
               if (onSendToLab) {
                 onSendToLab(

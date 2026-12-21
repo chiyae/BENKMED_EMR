@@ -3,7 +3,10 @@ import { desc, eq, getTableColumns, gte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import * as schema from '../../db/schema.ts';
 import { withRlsContext } from '../../db/rls.ts';
-import { ensureStaffModulesColumn } from '../../db/ensureSchema.ts';
+import {
+  ensureConsultationAmendmentColumns,
+  ensureStaffModulesColumn,
+} from '../../db/ensureSchema.ts';
 import { verifyPassword } from '../../lib/auth.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import {
@@ -336,6 +339,9 @@ export function createClinicRouter(): Router {
           continue;
         }
         try {
+          if (spec.entityKey === 'consultations') {
+            await ensureConsultationAmendmentColumns();
+          }
           const rows = await withRlsContext(
             { ...req.authUser, role: authorizedRole },
             async (tx) => {
