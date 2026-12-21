@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserRole, ClinicSettings, StaffUser } from '../types';
 import { ClinicLogo } from './ClinicLogo';
 import { ThemeToggle } from './theme-toggle';
+import { canUserAccessModule } from '../utils/accessControl';
 import { 
   Stethoscope, 
   Activity, 
@@ -9,6 +10,7 @@ import {
   Pill, 
   DollarSign, 
   PackageCheck,
+  ShieldCheck,
   Menu,
   X,
   Settings,
@@ -100,15 +102,25 @@ const ROLES_CONFIG: { role: UserRole; abbr: string; label: string; unitNote: str
     hoverColor: 'hover:bg-slate-50 text-slate-700',
     description: 'Dispense Prescriptions & Stock Care'
   },
-  { 
+  {
+    role: 'stock_manager',
+    abbr: 'St',
+    label: 'Stock',
+    unitNote: 'low',
+    icon: PackageCheck,
+    color: 'bg-blue-600 text-white',
+    hoverColor: 'hover:bg-slate-50 text-slate-700',
+    description: 'Bulk Inventory, Transfers, Procurement & Stocktakes'
+  },
+  {
     role: 'admin', 
     abbr: 'Ad',
     label: 'Clinic Admin', 
     unitNote: 'to action',
-    icon: PackageCheck, 
+    icon: ShieldCheck,
     color: 'bg-blue-600 text-white', 
     hoverColor: 'hover:bg-slate-50 text-slate-700',
-    description: 'Bulk Inventory, Transfers & Reports'
+    description: 'Settings, Staff & Payroll, Users & Reports'
   }
 ];
 
@@ -146,13 +158,7 @@ export default function RoleHeader({
   };
 
   const isRoleAllowed = (targetRole: UserRole): boolean => {
-    if (!currentUser) return true;
-    if (currentUser.role === 'admin') return true;
-    if (currentUser.role === targetRole) return true;
-    if (currentUser.role === 'doctor' && (targetRole === 'doctor' || targetRole === 'nurse' || targetRole === 'lab_tech')) {
-      return true;
-    }
-    return false;
+    return canUserAccessModule(currentUser, targetRole);
   };
 
   const userInitials = (currentUser?.name || 'AD')
@@ -164,7 +170,11 @@ export default function RoleHeader({
 
   const renderNavItems = (isMobile: boolean) => {
     const collapsed = isCollapsed && !isMobile;
-    const canViewDirectory = !currentUser || currentUser.role === 'admin' || currentUser.role === 'nurse' || currentUser.role === 'doctor';
+    const canViewDirectory =
+      !currentUser ||
+      canUserAccessModule(currentUser, 'admin') ||
+      canUserAccessModule(currentUser, 'nurse') ||
+      canUserAccessModule(currentUser, 'doctor');
 
     return (
       <>
@@ -178,7 +188,7 @@ export default function RoleHeader({
           if (config.role === 'lab_tech') badgeCount = counts.lab;
           if (config.role === 'pharmacist') badgeCount = counts.pharmacy;
           if (config.role === 'billing') badgeCount = counts.billing;
-          if (config.role === 'admin') badgeCount = counts.lowStock;
+          if (config.role === 'stock_manager') badgeCount = counts.lowStock;
 
           if (collapsed) {
             return (
@@ -527,7 +537,7 @@ export default function RoleHeader({
               {onLogout && (
                 <button
                   type="button"
-                  onClick={onLogout}
+                  onClick={() => onLogout()}
                   className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-[10px] transition-colors cursor-pointer w-full flex justify-center"
                   title="Sign Out of MediTrack Pro"
                 >
@@ -560,7 +570,7 @@ export default function RoleHeader({
               {onLogout && (
                 <button
                   type="button"
-                  onClick={onLogout}
+                  onClick={() => onLogout()}
                   className="p-1.5 text-[#4a5072] dark:text-[#b4bad6] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-[8px] transition-colors cursor-pointer shrink-0"
                   title="Sign Out / Switch Staff Account"
                 >

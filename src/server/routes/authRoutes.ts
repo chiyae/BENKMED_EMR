@@ -3,6 +3,7 @@ import { desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import * as schema from '../../db/schema.ts';
 import { getRlsStatus, withRlsContext } from '../../db/rls.ts';
+import { ensureStaffModulesColumn } from '../../db/ensureSchema.ts';
 import { hashPassword, verifyPassword, isBcryptHash } from '../../lib/auth.ts';
 import {
   ABSOLUTE_SESSION_MAX_MS,
@@ -233,6 +234,7 @@ export function createAuthRouter(): Router {
       const trimmedIdentifier = identifier.trim().toLowerCase();
       const trimmedPassword = password.trim();
 
+      await ensureStaffModulesColumn();
       const hasStaffUsers = await ensureEnvBootstrapAdminIfEmpty();
       if (!hasStaffUsers) {
         return res.status(403).json({

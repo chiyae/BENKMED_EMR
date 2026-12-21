@@ -19,6 +19,7 @@ import {
   FlaskConical,
   Pill,
   DollarSign,
+  Package,
   Shield,
   Users,
   Lock,
@@ -57,6 +58,8 @@ export const getRoleDetails = (role: UserRole) => {
       return { label: 'Pharmacist', icon: Pill, badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800', avatarBg: 'bg-emerald-600' };
     case 'billing':
       return { label: 'Billing Desk', icon: DollarSign, badgeColor: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800', avatarBg: 'bg-indigo-600' };
+    case 'stock_manager':
+      return { label: 'Stock Manager', icon: Package, badgeColor: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800', avatarBg: 'bg-cyan-600' };
     case 'admin':
       return { label: 'Administrator', icon: Shield, badgeColor: 'bg-[#ede9fe] text-[#5b3fd0] dark:bg-[#2a1f5c] dark:text-[#c4b5fd] border-[#7c5cf0]/30 dark:border-[#7c5cf0]/40', avatarBg: 'bg-[#7c5cf0]' };
     default:

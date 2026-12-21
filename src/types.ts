@@ -1,4 +1,4 @@
-export type UserRole = 'nurse' | 'doctor' | 'lab_tech' | 'pharmacist' | 'billing' | 'admin';
+export type UserRole = 'nurse' | 'doctor' | 'lab_tech' | 'pharmacist' | 'billing' | 'stock_manager' | 'admin';
 
 export interface StaffUser {
   id: string;
@@ -13,6 +13,7 @@ export interface StaffUser {
   status: 'active' | 'inactive';
   joinedDate: string;
   mustChangePassword?: boolean;
+  allowedModules?: UserRole[];
 }
 
 export type InsuranceProviderType = 'private_insurance' | 'microfinance_scheme' | 'corporate' | 'community' | 'cash';
@@ -142,6 +143,20 @@ export interface ClinicalServiceItem {
   customTariffs?: Record<string, number>; // providerId -> customRate
 }
 
+export interface LabTestParameterTemplate {
+  name: string;
+  range: string;
+  unit: string;
+}
+
+export interface LabCatalogItem {
+  name: string;
+  price: number;
+  category?: string;
+  parameters?: LabTestParameterTemplate[];
+  customTariffs?: Record<string, number>;
+}
+
 export interface ClinicSettings {
   isConfigured?: boolean;
   clinicName: string;
@@ -159,7 +174,7 @@ export interface ClinicSettings {
   defaultRegistrationFee?: number;
   customConsultationServices?: ClinicalServiceItem[];
   customProcedures?: ClinicalServiceItem[];
-  customLabTests?: { name: string; price: number; customTariffs?: Record<string, number> }[];
+  customLabTests?: LabCatalogItem[];
   symptomsList?: string[];
   diagnosesList?: string[];
   lastBackupAt?: string;

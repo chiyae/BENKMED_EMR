@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { eq, getTableColumns } from 'drizzle-orm';
 import * as schema from '../../db/schema.ts';
 import { withRlsContext } from '../../db/rls.ts';
+import { ensureStaffModulesColumn } from '../../db/ensureSchema.ts';
 import { hashPassword } from '../../lib/auth.ts';
-import { canAccessEntity, validatePasswordStrength, writeAuditLog } from '../../lib/security.ts';
+import { getEffectiveRolesForUser, resolveAuthorizedRole, validatePasswordStrength, writeAuditLog } from '../../lib/security.ts';
+import { sanitizeAllowedModules } from '../../utils/accessControl.ts';
 import { AuthenticatedRequest, getClientIp, requireAuth } from '../middleware.ts';
 
 const ENTITY_TABLE_MAP: Record<string, any> = {
@@ -155,7 +157,8 @@ export function createEntityRouter(): Router {
         return res.status(400).json({ error: `Unknown entity: ${entityName}` });
       }
 
-      if (!canAccessEntity(req.authUser.role, entityName, 'write')) {
+      const authorizedRole = resolveAuthorizedRole(req.authUser, entityName, 'write');
+      if (!authorizedRole) {
         await writeAuditLog({
           eventType: 'ACCESS_DENIED',
           actorId: req.authUser.id,
@@ -180,10 +183,15 @@ export function createEntityRouter(): Router {
 
       let newPasswordHash: string | undefined;
       if (entityName === 'staff_users') {
+        await ensureStaffModulesColumn();
         if (typeof rawData.password === 'string' && rawData.password.trim().length > 0) {
           const strengthErr = validatePasswordStrength(rawData.password, rawData.username);
           if (strengthErr) return res.status(400).json({ error: strengthErr });
           newPasswordHash = await hashPassword(rawData.password.trim());
+        }
+        if (rawData.allowedModules !== undefined) {
+          const sanitizedModules = sanitizeAllowedModules(rawData.allowedModules);
+          rawData.allowedModules = sanitizedModules;
         }
         delete rawData.password;
         delete rawData.passwordHash;
@@ -207,8 +215,8 @@ export function createEntityRouter(): Router {
         data.postedRole = req.authUser.role;
       }
 
-      const role = req.authUser.role;
-      const isFinanceOrAdmin = role === 'admin' || role === 'billing';
+      const effectiveRoles = getEffectiveRolesForUser(req.authUser);
+      const isFinanceOrAdmin = effectiveRoles.includes('admin') || effectiveRoles.includes('billing');
 
       if (entityName === 'invoices') {
         if (!isFinanceOrAdmin && (data.status === 'voided' || ['approved', 'rejected', 'settled'].includes(String(data.claimStatus || '')))) {
@@ -216,7 +224,7 @@ export function createEntityRouter(): Router {
         }
       }
 
-      const outcome = await withRlsContext(req.authUser, async (tx) => {
+      const outcome = await withRlsContext({ ...req.authUser, role: authorizedRole }, async (tx) => {
         const existing = await tx.select().from(table).where(eq(table.id, data.id)).limit(1);
         if (existing.length > 0) {
           const currentRow = existing[0] as Record<string, any>;
@@ -225,20 +233,20 @@ export function createEntityRouter(): Router {
             return 'forbidden_tx_update';
           }
 
-          if (entityName === 'broadcast_announcements' && role !== 'admin') {
+          if (entityName === 'broadcast_announcements' && authorizedRole !== 'admin') {
             return 'forbidden_announcement_update';
           }
 
           if (entityName === 'department_messages') {
             const isParticipantOrPublic =
-              role === 'admin' ||
+              authorizedRole === 'admin' ||
               currentRow.senderId === req.authUser.id ||
               currentRow.recipientStaffId === req.authUser.id ||
               !currentRow.recipientStaffId;
             if (!isParticipantOrPublic) {
               return 'forbidden_message_update';
             }
-            if (currentRow.senderId !== req.authUser.id && role !== 'admin') {
+            if (currentRow.senderId !== req.authUser.id && authorizedRole !== 'admin') {
               // Non-senders may only mark a message as read
               await tx.update(table).set({ readBy: data.readBy ?? currentRow.readBy }).where(eq(table.id, data.id));
               return 'updated';
@@ -315,7 +323,8 @@ export function createEntityRouter(): Router {
         return res.status(400).json({ error: `Unknown entity: ${entityName}` });
       }
 
-      if (!canAccessEntity(req.authUser.role, entityName, 'delete')) {
+      const authorizedDeleteRole = resolveAuthorizedRole(req.authUser, entityName, 'delete');
+      if (!authorizedDeleteRole) {
         await writeAuditLog({
           eventType: 'ACCESS_DENIED',
           actorId: req.authUser.id,
@@ -330,8 +339,8 @@ export function createEntityRouter(): Router {
         return res.status(403).json({ error: `Role "${req.authUser.role}" is not permitted to delete from ${entityName}.` });
       }
 
-      const deleteResult = await withRlsContext(req.authUser, async (tx) => {
-        if (entityName === 'department_messages' && req.authUser.role !== 'admin') {
+      const deleteResult = await withRlsContext({ ...req.authUser, role: authorizedDeleteRole }, async (tx) => {
+        if (entityName === 'department_messages' && authorizedDeleteRole !== 'admin') {
           const existing = await tx.select().from(table).where(eq(table.id, id)).limit(1);
           const row = existing[0] as Record<string, any> | undefined;
           if (row && row.senderId !== req.authUser.id) {

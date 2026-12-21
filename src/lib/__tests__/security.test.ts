@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateRateLimitWindows } from '../security';
+import {
+  evaluateRateLimitWindows,
+  getEffectiveRolesForUser,
+  resolveAuthorizedRole,
+} from '../security';
 
 describe('evaluateRateLimitWindows', () => {
   const now = 1_700_000_000_000;
@@ -7,6 +11,24 @@ describe('evaluateRateLimitWindows', () => {
   it('allows login when no prior attempts exist', () => {
     const res = evaluateRateLimitWindows(now, undefined, undefined);
     expect(res).toEqual({ allowed: true, remainingAttempts: 5 });
+  });
+
+  describe('module-aware entity authorization', () => {
+    it('applies default and explicitly assigned modules consistently', () => {
+      expect(getEffectiveRolesForUser({ role: 'doctor' })).toEqual(['doctor', 'nurse', 'lab_tech']);
+      expect(
+        resolveAuthorizedRole({ role: 'nurse', allowedModules: ['billing'] }, 'cashier_shifts', 'read')
+      ).toBe('billing');
+      expect(
+        resolveAuthorizedRole({ role: 'nurse', allowedModules: ['billing'] }, 'vitals', 'write')
+      ).toBeNull();
+    });
+
+    it('does not allow assigning the administrator module to another role', () => {
+      const user = { role: 'nurse', allowedModules: ['admin'] };
+      expect(getEffectiveRolesForUser(user)).toEqual(['nurse']);
+      expect(resolveAuthorizedRole(user, 'invoices', 'delete')).toBeNull();
+    });
   });
 
   it('blocks when IP is actively locked', () => {

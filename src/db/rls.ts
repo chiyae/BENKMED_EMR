@@ -51,7 +51,7 @@ const UID = `NULLIF(current_setting('app.current_user_id', true), '')`;
 const UROLE = `NULLIF(current_setting('app.current_user_role', true), '')`;
 
 const CLINICAL_ROLES = `('admin', 'doctor', 'nurse', 'pharmacist', 'lab_tech')`;
-const ALL_STAFF_ROLES = `('admin', 'doctor', 'nurse', 'pharmacist', 'lab_tech', 'billing')`;
+const ALL_STAFF_ROLES = `('admin', 'doctor', 'nurse', 'pharmacist', 'lab_tech', 'billing', 'stock_manager')`;
 
 const RLS_POLICIES: PolicyDef[] = [
   // Clinic settings: any authenticated staff can read; only admin can modify
@@ -131,13 +131,13 @@ const RLS_POLICIES: PolicyDef[] = [
 
   // Inventory & Transfers
   { table: 'inventory_items', name: 'rls_inventory_items_select', cmd: 'SELECT', using: `${UROLE} IN ${ALL_STAFF_ROLES}` },
-  { table: 'inventory_items', name: 'rls_inventory_items_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist', 'lab_tech', 'doctor', 'nurse')` },
-  { table: 'inventory_items', name: 'rls_inventory_items_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist', 'lab_tech', 'doctor', 'nurse')`, withCheck: `${UROLE} IN ('admin', 'pharmacist', 'lab_tech', 'doctor', 'nurse')` },
+  { table: 'inventory_items', name: 'rls_inventory_items_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'lab_tech', 'doctor', 'nurse')` },
+  { table: 'inventory_items', name: 'rls_inventory_items_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'lab_tech', 'doctor', 'nurse')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'lab_tech', 'doctor', 'nurse')` },
   { table: 'inventory_items', name: 'rls_inventory_items_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
   { table: 'inventory_transfers', name: 'rls_inventory_transfers_select', cmd: 'SELECT', using: `${UROLE} IN ${ALL_STAFF_ROLES}` },
-  { table: 'inventory_transfers', name: 'rls_inventory_transfers_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'inventory_transfers', name: 'rls_inventory_transfers_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
+  { table: 'inventory_transfers', name: 'rls_inventory_transfers_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'inventory_transfers', name: 'rls_inventory_transfers_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
   { table: 'inventory_transfers', name: 'rls_inventory_transfers_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
   // Invoices: all staff can read/create/update (point-of-care billing); only admin can delete
@@ -146,9 +146,9 @@ const RLS_POLICIES: PolicyDef[] = [
   { table: 'invoices', name: 'rls_invoices_update', cmd: 'UPDATE', using: `${UROLE} IN ${ALL_STAFF_ROLES}`, withCheck: `${UROLE} IN ${ALL_STAFF_ROLES}` },
   { table: 'invoices', name: 'rls_invoices_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
-  // Financial Ledger & Payroll: restricted to admin and billing (with nurse/pharmacist POS inserts)
+  // Financial Ledger & Payroll: restricted to admin and billing (with nurse/pharmacist/stock_manager inserts)
   { table: 'financial_transactions', name: 'rls_financial_tx_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'billing')` },
-  { table: 'financial_transactions', name: 'rls_financial_tx_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'billing', 'pharmacist', 'nurse')` },
+  { table: 'financial_transactions', name: 'rls_financial_tx_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'billing', 'pharmacist', 'nurse', 'stock_manager')` },
   { table: 'financial_transactions', name: 'rls_financial_tx_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'billing')`, withCheck: `${UROLE} IN ('admin', 'billing')` },
   { table: 'financial_transactions', name: 'rls_financial_tx_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
@@ -162,30 +162,30 @@ const RLS_POLICIES: PolicyDef[] = [
   { table: 'recurring_expenses', name: 'rls_recurring_expenses_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'billing')`, withCheck: `${UROLE} IN ('admin', 'billing')` },
   { table: 'recurring_expenses', name: 'rls_recurring_expenses_delete', cmd: 'DELETE', using: `${UROLE} IN ('admin', 'billing')` },
 
-  { table: 'staff_members', name: 'rls_staff_members_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'billing')` },
-  { table: 'staff_members', name: 'rls_staff_members_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'billing')` },
-  { table: 'staff_members', name: 'rls_staff_members_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'billing')`, withCheck: `${UROLE} IN ('admin', 'billing')` },
+  { table: 'staff_members', name: 'rls_staff_members_select', cmd: 'SELECT', using: `${UROLE} = 'admin'` },
+  { table: 'staff_members', name: 'rls_staff_members_insert', cmd: 'INSERT', withCheck: `${UROLE} = 'admin'` },
+  { table: 'staff_members', name: 'rls_staff_members_update', cmd: 'UPDATE', using: `${UROLE} = 'admin'`, withCheck: `${UROLE} = 'admin'` },
   { table: 'staff_members', name: 'rls_staff_members_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
-  // Procurement & Stocktakes: admin, pharmacist, billing
-  { table: 'vendors', name: 'rls_vendors_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'pharmacist', 'billing')` },
-  { table: 'vendors', name: 'rls_vendors_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'vendors', name: 'rls_vendors_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
+  // Procurement & Stocktakes: admin, stock_manager, pharmacist, billing
+  { table: 'vendors', name: 'rls_vendors_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')` },
+  { table: 'vendors', name: 'rls_vendors_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'vendors', name: 'rls_vendors_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
   { table: 'vendors', name: 'rls_vendors_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
-  { table: 'vendor_quotes', name: 'rls_vendor_quotes_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'pharmacist', 'billing')` },
-  { table: 'vendor_quotes', name: 'rls_vendor_quotes_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'vendor_quotes', name: 'rls_vendor_quotes_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'vendor_quotes', name: 'rls_vendor_quotes_delete', cmd: 'DELETE', using: `${UROLE} IN ('admin', 'pharmacist')` },
+  { table: 'vendor_quotes', name: 'rls_vendor_quotes_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')` },
+  { table: 'vendor_quotes', name: 'rls_vendor_quotes_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'vendor_quotes', name: 'rls_vendor_quotes_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'vendor_quotes', name: 'rls_vendor_quotes_delete', cmd: 'DELETE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
 
-  { table: 'local_purchase_orders', name: 'rls_lpos_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'pharmacist', 'billing')` },
-  { table: 'local_purchase_orders', name: 'rls_lpos_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist', 'billing')` },
-  { table: 'local_purchase_orders', name: 'rls_lpos_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist', 'billing')`, withCheck: `${UROLE} IN ('admin', 'pharmacist', 'billing')` },
+  { table: 'local_purchase_orders', name: 'rls_lpos_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')` },
+  { table: 'local_purchase_orders', name: 'rls_lpos_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')` },
+  { table: 'local_purchase_orders', name: 'rls_lpos_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist', 'billing')` },
   { table: 'local_purchase_orders', name: 'rls_lpos_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
-  { table: 'stocktake_records', name: 'rls_stocktake_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'stocktake_records', name: 'rls_stocktake_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
-  { table: 'stocktake_records', name: 'rls_stocktake_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'pharmacist')` },
+  { table: 'stocktake_records', name: 'rls_stocktake_select', cmd: 'SELECT', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'stocktake_records', name: 'rls_stocktake_insert', cmd: 'INSERT', withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
+  { table: 'stocktake_records', name: 'rls_stocktake_update', cmd: 'UPDATE', using: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')`, withCheck: `${UROLE} IN ('admin', 'stock_manager', 'pharmacist')` },
   { table: 'stocktake_records', name: 'rls_stocktake_delete', cmd: 'DELETE', using: `${UROLE} = 'admin'` },
 
   // Department Messages: true row-level privacy for direct messages
@@ -250,12 +250,20 @@ export async function ensurePostgresRls(): Promise<void> {
   if (rlsInitialized) return;
   if (rlsInitPromise) return rlsInitPromise;
 
+  const extractDbError = (err: any): { code: string; message: string } => {
+    const code = String(err?.cause?.code || err?.code || '');
+    const rawMsg = String(err?.cause?.message || err?.message || err || 'Unknown database error');
+    const firstLine = rawMsg.split('\n')[0].trim();
+    return { code, message: firstLine };
+  };
+
   rlsInitPromise = (async () => {
     try {
       const privRes = await db.execute(sql.raw(`
         SELECT
           r.rolsuper AS is_super,
           r.rolcreaterole AS can_create_role,
+          r.rolbypassrls AS can_bypass_rls,
           EXISTS (
             SELECT 1
             FROM pg_tables t
@@ -263,6 +271,11 @@ export async function ensurePostgresRls(): Promise<void> {
               AND t.tablename = 'clinic_settings'
               AND t.tableowner = current_user
           ) AS owns_tables,
+          EXISTS (
+            SELECT 1
+            FROM pg_roles app_r
+            WHERE app_r.rolname = '${APP_ROLE_NAME}'
+          ) AS app_role_exists,
           EXISTS (
             SELECT 1
             FROM pg_roles app_r
@@ -277,7 +290,9 @@ export async function ensurePostgresRls(): Promise<void> {
       const row = (privRes.rows?.[0] || {}) as {
         is_super?: boolean;
         can_create_role?: boolean;
+        can_bypass_rls?: boolean;
         owns_tables?: boolean;
+        app_role_exists?: boolean;
         can_assume_app_role?: boolean;
       };
 
@@ -289,42 +304,129 @@ export async function ensurePostgresRls(): Promise<void> {
         return;
       }
 
-      await db.execute(sql.raw(`
-        DO $$
-        BEGIN
-          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_ROLE_NAME}') THEN
-            CREATE ROLE ${APP_ROLE_NAME} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-          ELSE
-            ALTER ROLE ${APP_ROLE_NAME} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-          END IF;
-        END
-        $$;
-      `));
+      // Verify live ability to execute SET LOCAL ROLE (required on PostgreSQL 16+ / Neon)
+      const tryEnableSetRole = async (): Promise<boolean> => {
+        try {
+          await db.execute(sql.raw(`GRANT ${APP_ROLE_NAME} TO CURRENT_USER WITH SET TRUE;`));
+        } catch {
+          try {
+            await db.execute(sql.raw(`GRANT ${APP_ROLE_NAME} TO CURRENT_USER;`));
+          } catch {
+            // Fall through to live probe below
+          }
+        }
+        try {
+          await db.transaction(async (tx) => {
+            await tx.execute(sql.raw(`SET LOCAL ROLE ${APP_ROLE_NAME};`));
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      // Create or verify the restricted app role cleanly across both standard Postgres and managed hosts (e.g. Neon)
+      let roleReady = false;
+      if (!row.app_role_exists) {
+        try {
+          if (row.is_super) {
+            await db.execute(
+              sql.raw(`CREATE ROLE ${APP_ROLE_NAME} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;`)
+            );
+          } else {
+            await db.execute(sql.raw(`CREATE ROLE ${APP_ROLE_NAME} NOLOGIN;`));
+          }
+          roleReady = await tryEnableSetRole();
+        } catch (roleErr: any) {
+          const { code, message } = extractDbError(roleErr);
+          if (code === '42501') {
+            console.warn(`PostgreSQL RLS role setup skipped (${message}); enforcing application-level RBAC.`);
+            rlsRoleEnabled = false;
+            rlsInitialized = true;
+            return;
+          }
+          if (code !== '42710') {
+            throw roleErr;
+          }
+          roleReady = await tryEnableSetRole();
+        }
+      } else if (row.is_super) {
+        await db.execute(
+          sql.raw(`ALTER ROLE ${APP_ROLE_NAME} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;`)
+        );
+        roleReady = await tryEnableSetRole();
+      } else {
+        roleReady = await tryEnableSetRole();
+      }
+
+      if (!roleReady) {
+        // Ensure non-superuser owners are not locked out by FORCE RLS if SET LOCAL ROLE is disallowed
+        try {
+          const existingTablesRes = await db.execute(sql.raw(`
+            SELECT tablename
+            FROM pg_tables
+            WHERE schemaname = 'public';
+          `));
+          const existingTables = new Set(
+            ((existingTablesRes.rows || []) as Array<{ tablename: string }>).map((r) => r.tablename)
+          );
+          for (const table of ALL_RLS_TABLES) {
+            if (!existingTables.has(table)) continue;
+            await db.execute(sql.raw(`ALTER TABLE "${table}" NO FORCE ROW LEVEL SECURITY;`));
+          }
+        } catch {
+          // Ignore if owner cannot modify table RLS flag
+        }
+        console.warn(`PostgreSQL cannot SET LOCAL ROLE ${APP_ROLE_NAME} on this host; enforcing application-level RBAC.`);
+        rlsRoleEnabled = false;
+        rlsInitialized = true;
+        return;
+      }
 
       await db.execute(sql.raw(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE_NAME};`));
       await db.execute(sql.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_ROLE_NAME};`));
 
+      // Restrict DDL strictly to tables that currently exist in public schema
+      const existingTablesRes = await db.execute(sql.raw(`
+        SELECT tablename
+        FROM pg_tables
+        WHERE schemaname = 'public';
+      `));
+      const existingTables = new Set(
+        ((existingTablesRes.rows || []) as Array<{ tablename: string }>).map((r) => r.tablename)
+      );
+
+      let appliedTables = 0;
       for (const table of ALL_RLS_TABLES) {
+        if (!existingTables.has(table)) continue;
         await db.execute(sql.raw(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;`));
         await db.execute(sql.raw(`ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY;`));
+        appliedTables++;
       }
 
+      let appliedPolicies = 0;
       for (const p of RLS_POLICIES) {
+        if (!existingTables.has(p.table)) continue;
         await db.execute(sql.raw(`DROP POLICY IF EXISTS "${p.name}" ON "${p.table}";`));
         const usingClause = p.using ? ` USING (${p.using})` : '';
         const checkClause = p.withCheck ? ` WITH CHECK (${p.withCheck})` : '';
         await db.execute(
           sql.raw(`CREATE POLICY "${p.name}" ON "${p.table}" FOR ${p.cmd} TO ${APP_ROLE_NAME}${usingClause}${checkClause};`)
         );
+        appliedPolicies++;
       }
 
       rlsRoleEnabled = true;
       rlsInitialized = true;
-      console.log(`PostgreSQL Row Level Security active on ${ALL_RLS_TABLES.length} tables (${RLS_POLICIES.length} policies enforced under role ${APP_ROLE_NAME}).`);
+      console.log(`PostgreSQL Row Level Security active on ${appliedTables} tables (${appliedPolicies} policies enforced under role ${APP_ROLE_NAME}).`);
     } catch (err: any) {
-      rlsInitialized = true;
+      const { code, message } = extractDbError(err);
+      const isTransient = ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', '57P03'].includes(code);
       rlsRoleEnabled = false;
-      console.error('PostgreSQL RLS inspection error:', err?.message || err);
+      if (!isTransient) {
+        rlsInitialized = true;
+      }
+      console.warn(`PostgreSQL RLS inspection warning${code ? ` [${code}]` : ''}: ${message}`);
     } finally {
       rlsInitPromise = null;
     }
@@ -345,18 +447,37 @@ export async function withRlsContext<T>(
     await ensurePostgresRls();
   }
 
-  return await db.transaction(async (tx) => {
-    await tx.execute(sql`
-      SELECT
-        set_config('app.current_user_id', ${actor.id}, true),
-        set_config('app.current_user_role', ${actor.role}, true),
-        set_config('app.current_user_dept', ${actor.department || ''}, true)
-    `);
-    if (rlsRoleEnabled) {
-      await tx.execute(sql.raw(`SET LOCAL ROLE ${APP_ROLE_NAME}`));
+  const runTx = async (useAppRole: boolean): Promise<T> => {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        SELECT
+          set_config('app.current_user_id', ${actor.id}, true),
+          set_config('app.current_user_role', ${actor.role}, true),
+          set_config('app.current_user_dept', ${actor.department || ''}, true)
+      `);
+      if (useAppRole) {
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${APP_ROLE_NAME}`));
+      }
+      return await fn(tx as unknown as typeof db);
+    });
+  };
+
+  if (!rlsRoleEnabled) {
+    return await runTx(false);
+  }
+
+  try {
+    return await runTx(true);
+  } catch (err: any) {
+    const code = String(err?.cause?.code || err?.code || '');
+    const msg = String(err?.cause?.message || err?.message || '').toLowerCase();
+    if (code === '42501' && msg.includes('permission denied to set role')) {
+      rlsRoleEnabled = false;
+      console.warn(`SET LOCAL ROLE ${APP_ROLE_NAME} denied at runtime; falling back to application-level RBAC.`);
+      return await runTx(false);
     }
-    return await fn(tx as unknown as typeof db);
-  });
+    throw err;
+  }
 }
 
 /**

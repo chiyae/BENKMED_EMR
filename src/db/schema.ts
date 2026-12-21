@@ -39,6 +39,7 @@ export const staffUsersTable = pgTable('staff_users', {
   password_hash: text('password_hash').notNull(),
   mustChangePassword: boolean('must_change_password').default(false),
   firebaseUid: text('firebase_uid'),
+  allowedModules: jsonb('allowed_modules').$type<string[]>(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

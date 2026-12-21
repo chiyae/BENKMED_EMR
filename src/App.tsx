@@ -43,13 +43,16 @@ import {
   FamilyPlanningVisit,
   AllergyRecord,
   CurrentMedicationItem,
-  TriageDraft
+  TriageDraft,
+  LabCatalogItem
 } from './types';
 import { 
   DEFAULT_INSURANCE_PROVIDERS, 
   resolveItemTariffPrice, 
   calculateCopayAndClaim 
 } from './utils/tariffEngine';
+import { resolveLabTestParameters } from './utils/labCatalog';
+import { canUserAccessModule, getUserAllowedModules } from './utils/accessControl';
 
 
 // Staff users are loaded securely from PostgreSQL after authentication.
@@ -471,11 +474,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   // Navigate to new workspace role (push to history stack)
   const handleNavigateRole = (newRole: UserRole) => {
     if (newRole === currentRole) return;
-    if (currentUser && currentUser.role !== 'admin') {
-      const isAllowed = 
-        currentUser.role === newRole ||
-        (currentUser.role === 'doctor' && (newRole === 'doctor' || newRole === 'nurse' || newRole === 'lab_tech'));
-      if (!isAllowed) return;
+    if (currentUser && !canUserAccessModule(currentUser, newRole)) {
+      return;
     }
     const newHistory = roleHistory.slice(0, historyIndex + 1);
     newHistory.push(newRole);
@@ -518,6 +518,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     lab_tech: 'Labs',
     billing: 'Billing & Payment',
     pharmacist: 'Dispensary',
+    stock_manager: 'Stock Management',
     admin: 'Clinic Admin'
   };
 
@@ -695,7 +696,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     setCurrentUser(null);
     setConsultPatientId(null);
     setIsConsultHistoryOpen(false);
-    setLogoutNotice(reason || '');
+    setLogoutNotice(typeof reason === 'string' ? reason : '');
   }, [clearCachedClinicData, resetInMemoryClinicalState]);
 
   const handleRemoteLogout = useCallback(() => {
@@ -730,7 +731,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     markActivity();
     setLogoutNotice('');
     setCurrentUser(safeUser);
-    setCurrentRole(user.role);
+    const allowed = getUserAllowedModules(safeUser);
+    setCurrentRole(allowed.includes(user.role) ? user.role : allowed[0] || user.role);
   };
 
   // Real-time unread messages count for logged-in user
@@ -811,7 +813,40 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   };
 
   const [adminTab, setAdminTab] = useState<'dashboard' | 'patients' | 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'reports' | 'clinical_reports' | 'payroll' | 'expenses' | 'add_item' | 'settings'>('dashboard');
+  const [stockTab, setStockTab] = useState<'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'add_item'>('inventory_list');
+  const [stockFilterHandoff, setStockFilterHandoff] = useState<{ mode: 'all' | 'low_stock' | 'near_expiry'; trigger: number }>({ mode: 'all', trigger: 0 });
+  const [stockProcurementHandoff, setStockProcurementHandoff] = useState<{ scope: 'low_stock' | 'all'; trigger: number }>({ scope: 'all', trigger: 0 });
   const [nurseTab, setNurseTab] = useState<'register' | 'waiting_triage' | 'completed_vitals' | 'art' | 'family_planning' | 'all_patients'>('register');
+
+  const handleOpenStockTab = (
+    tab: 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'add_item',
+    options?: { filterMode?: 'all' | 'low_stock' | 'near_expiry'; procurementScope?: 'low_stock' | 'all' }
+  ) => {
+    setStockTab(tab);
+    const filterMode = options?.filterMode;
+    const procurementScope = options?.procurementScope;
+    if (filterMode) {
+      setStockFilterHandoff((prev) => ({ mode: filterMode, trigger: prev.trigger + 1 }));
+    }
+    if (procurementScope) {
+      setStockProcurementHandoff((prev) => ({ scope: procurementScope, trigger: prev.trigger + 1 }));
+    }
+    handleNavigateRole('stock_manager');
+  };
+
+  const handleStockTabChange = (tab: string) => {
+    switch (tab) {
+      case 'inventory_list':
+      case 'transfers':
+      case 'procurement':
+      case 'lpos':
+      case 'vendors':
+      case 'stocktake':
+      case 'add_item':
+        setStockTab(tab);
+        break;
+    }
+  };
 
   const handleOpenSettings = () => {
     if (currentRole !== 'admin') {
@@ -865,6 +900,19 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }, 'save clinic settings');
   };
 
+  const handleSaveLabCatalog = (updatedCatalog: LabCatalogItem[]) => {
+    const nextSettings: ClinicSettings = {
+      ...clinicSettings,
+      customLabTests: updatedCatalog,
+    };
+    setClinicSettings(nextSettings);
+    localStorage.setItem('opd_clinic_settings', JSON.stringify(nextSettings));
+    trackedSync('/api/lab-catalog', {
+      method: 'POST',
+      body: JSON.stringify({ customLabTests: updatedCatalog }),
+    }, 'save lab test catalog');
+  };
+
   const handleAddStaffUser = (newUser: Omit<StaffUser, 'id' | 'joinedDate'>) => {
     const maxNum = staffUsers.reduce((max, u) => {
       const m = /^STF-(\d+)$/i.exec(u.id || '');
@@ -884,6 +932,41 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       method: 'POST',
       body: JSON.stringify(created)
     }, 'create staff user');
+  };
+
+  const handleUpdateStaffUser = (updated: Pick<StaffUser, 'id' | 'name' | 'role' | 'allowedModules'>) => {
+    setStaffUsers(prev =>
+      prev.map(u =>
+        u.id === updated.id
+          ? {
+              ...u,
+              name: updated.name,
+              role: updated.role,
+              allowedModules: updated.allowedModules,
+            }
+          : u
+      )
+    );
+    setCurrentUser(prev => {
+      if (prev && prev.id === updated.id) {
+        return {
+          ...prev,
+          name: updated.name,
+          role: updated.role,
+          allowedModules: updated.allowedModules,
+        };
+      }
+      return prev;
+    });
+    trackedSync('/api/entity/staff_users', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: updated.id,
+        name: updated.name,
+        role: updated.role,
+        allowedModules: updated.allowedModules ?? null,
+      })
+    }, 'update staff user permissions');
   };
 
   const handleToggleStaffStatus = (userId: string) => {
@@ -1516,28 +1599,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         currentLength++;
         const nextId = `L-${String(currentLength).padStart(3, '0')}`;
 
-        // Determine parameter structures for standard templates
-        let params: { name: string; value: string; range: string; unit: string }[] = [];
-        if (test.name.includes('Malaria')) {
-          params = [{ name: 'P. falciparum Antigen', value: '', range: 'Negative', unit: '' }];
-        } else if (test.name.includes('Count') || test.name.includes('CBC')) {
-          params = [
-            { name: 'White Blood Cells (WBC)', value: '', range: '4.0 - 11.0', unit: '10^3/uL' },
-            { name: 'Red Blood Cells (RBC)', value: '', range: '4.5 - 5.9', unit: '10^6/uL' },
-            { name: 'Hemoglobin (Hb)', value: '', range: '13.5 - 17.5', unit: 'g/dL' },
-            { name: 'Platelets', value: '', range: '150 - 450', unit: '10^3/uL' }
-          ];
-        } else if (test.name.includes('Sugar') || test.name.includes('RBS')) {
-          params = [{ name: 'Random Blood Glucose', value: '', range: '70 - 140', unit: 'mg/dL' }];
-        } else if (test.name.includes('Urinalysis')) {
-          params = [
-            { name: 'Urine Leukocytes', value: '', range: 'Negative', unit: '' },
-            { name: 'Urine Glucose', value: '', range: 'Negative', unit: '' },
-            { name: 'Urine Protein', value: '', range: 'Negative', unit: '' }
-          ];
-        } else {
-          params = [{ name: 'Specimen Evaluation', value: '', range: 'Normal', unit: '' }];
-        }
+        const params = resolveLabTestParameters(test.name, clinicSettings.customLabTests);
 
         const resolvedLabPrice = resolveItemTariffPrice(test.price, test.name, provider).price;
 
@@ -3087,27 +3149,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const provider = insuranceProviders.find(p => p.id === patient?.insuranceProviderId);
     const resolvedPrice = resolveItemTariffPrice(price, testName, provider).price;
 
-    let params: { name: string; value: string; range: string; unit: string }[] = [];
-    if (testName.includes('Malaria')) {
-      params = [{ name: 'P. falciparum Antigen', value: '', range: 'Negative', unit: '' }];
-    } else if (testName.includes('Count') || testName.includes('CBC')) {
-      params = [
-        { name: 'White Blood Cells (WBC)', value: '', range: '4.0 - 11.0', unit: '10^3/uL' },
-        { name: 'Red Blood Cells (RBC)', value: '', range: '4.5 - 5.9', unit: '10^6/uL' },
-        { name: 'Hemoglobin (Hb)', value: '', range: '13.5 - 17.5', unit: 'g/dL' },
-        { name: 'Platelets', value: '', range: '150 - 450', unit: '10^3/uL' }
-      ];
-    } else if (testName.includes('Sugar') || testName.includes('RBS')) {
-      params = [{ name: 'Random Blood Glucose', value: '', range: '70 - 140', unit: 'mg/dL' }];
-    } else if (testName.includes('Urinalysis')) {
-      params = [
-        { name: 'Urine Leukocytes', value: '', range: 'Negative', unit: '' },
-        { name: 'Urine Glucose', value: '', range: 'Negative', unit: '' },
-        { name: 'Urine Protein', value: '', range: 'Negative', unit: '' }
-      ];
-    } else {
-      params = [{ name: 'Specimen Evaluation', value: '', range: 'Normal', unit: '' }];
-    }
+    const params = resolveLabTestParameters(testName, clinicSettings.customLabTests);
 
     const newLabOrder: LabTest = {
       id: nextId,
@@ -4193,15 +4235,16 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         currentRole={currentRole} 
         onRoleChange={(role) => {
           if (role === 'admin') setAdminTab('dashboard');
+          if (role === 'stock_manager') setStockTab('inventory_list');
           if (role === 'nurse') setNurseTab('register');
           handleNavigateRole(role);
         }} 
         counts={counts}
         clinicSettings={clinicSettings}
-        onOpenSettings={handleOpenSettings}
+        onOpenSettings={!currentUser || canUserAccessModule(currentUser, 'admin') ? handleOpenSettings : undefined}
         onOpenMessaging={() => setIsMessagingOpen(true)}
         onOpenPatientsDirectory={() => {
-          if (!currentUser || currentUser.role === 'admin') {
+          if (!currentUser || canUserAccessModule(currentUser, 'admin')) {
             handleNavigateRole('admin');
             setAdminTab('patients');
           } else {
@@ -4222,7 +4265,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         previousRoleLabel={previousRoleLabel}
         nextRoleLabel={nextRoleLabel}
         currentUser={currentUser}
-        onLogout={handleLogout}
+        onLogout={() => handleLogout()}
       />
 
       {/* Main Content Workspace Pane */}
@@ -4307,6 +4350,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                     <span className="font-bold text-[#1a1d33] dark:text-white truncate">
                       {currentRole === 'admin'
                         ? ADMIN_SUBTAB_LABELS[adminTab] || 'Dashboard'
+                        : currentRole === 'stock_manager'
+                        ? ADMIN_SUBTAB_LABELS[stockTab] || 'Stock Management'
                         : currentRole === 'nurse'
                         ? nurseTab === 'all_patients'
                           ? 'All Patients'
@@ -4456,7 +4501,10 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 labTests={labTests}
                 patients={patients}
                 clinicSettings={clinicSettings}
+                currency={clinicSettings.currency}
                 onCompleteLabTest={handleCompleteLabTest}
+                onSaveLabCatalog={handleSaveLabCatalog}
+                onAddLabOrder={handleAddLabOrder}
               />
             )}
 
@@ -4521,8 +4569,46 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
               />
             )}
 
+            {currentRole === 'stock_manager' && (
+              <InventoryManager
+                mode="stock"
+                inventory={inventory}
+                transfers={transfers}
+                vendors={vendors}
+                vendorQuotes={vendorQuotes}
+                lpos={lpos}
+                onAddTransaction={handleAddTransaction}
+                onAddNewItem={handleAddNewItem}
+                onBulkAddItems={handleBulkAddItems}
+                onUpdateStockQuantity={handleUpdateStockQuantity}
+                onUpdateInventoryItem={handleUpdateInventoryItem}
+                onApproveTransfer={handleApproveTransfer}
+                onCancelTransfer={handleCancelTransfer}
+                onAddVendor={handleAddVendor}
+                onUpdateVendor={handleUpdateVendor}
+                onUpdateVendorQuote={handleUpdateVendorQuote}
+                onRemoveVendorQuote={handleRemoveVendorQuote}
+                onCreateLPOs={handleCreateLPOs}
+                onUpdateLPOStatus={handleUpdateLPOStatus}
+                patientIdPrefix={patientIdPrefix}
+                onUpdatePrefix={handleUpdatePrefix}
+                insuranceProviders={insuranceProviders}
+                clinicSettings={clinicSettings}
+                currency={clinicSettings.currency}
+                stocktakes={stocktakes}
+                onSaveStocktakeRecords={handleSaveStocktakeRecords}
+                activeTabProp={stockTab}
+                onActiveTabChange={handleStockTabChange}
+                stockFilterModeProp={stockFilterHandoff.mode}
+                stockFilterTrigger={stockFilterHandoff.trigger}
+                procurementScopeProp={stockProcurementHandoff.scope}
+                procurementScopeTrigger={stockProcurementHandoff.trigger}
+              />
+            )}
+
             {currentRole === 'admin' && (
               <InventoryManager 
+                mode="admin"
                 inventory={inventory}
                 transfers={transfers}
                 vendors={vendors}
@@ -4570,6 +4656,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 onNavigateRole={handleNavigateRole}
                 staffUsers={staffUsers}
                 onAddStaffUser={handleAddStaffUser}
+                onUpdateStaffUser={handleUpdateStaffUser}
                 onToggleStaffStatus={handleToggleStaffStatus}
                 onResetStaffPassword={handleResetStaffPassword}
                 onResetClinic={handleResetClinic}
@@ -4578,6 +4665,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 onSaveStocktakeRecords={handleSaveStocktakeRecords}
                 activeTabProp={adminTab}
                 onActiveTabChange={(tab) => setAdminTab(tab as any)}
+                onOpenStockTab={handleOpenStockTab}
               />
             )}
             </Suspense>
