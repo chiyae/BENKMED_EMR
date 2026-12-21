@@ -55,12 +55,12 @@ import {
   ArrowRight,
   RotateCcw
 } from 'lucide-react';
+import FamilyPlanningManager from './FamilyPlanningManager';
 import PatientStickerModal from './PatientStickerModal';
 import AllPatientsDirectoryPage from './AllPatientsDirectoryPage';
 import { Button, Input, Select, Badge, Card, ClinicalAlert } from './ui';
 
 const ArtClinicManager = lazy(() => import('./ArtClinicManager'));
-const FamilyPlanningManager = lazy(() => import('./FamilyPlanningManager'));
 
 interface NurseTriageProps {
   patients: Patient[];
@@ -92,6 +92,7 @@ interface NurseTriageProps {
   onAddArtVisit?: (visit: Omit<ArtVisit, 'id'>) => void;
   fpClients?: FamilyPlanningClient[];
   fpVisits?: FamilyPlanningVisit[];
+  isLoadingData?: boolean;
   onAddFpClient?: (client: Omit<FamilyPlanningClient, 'id'>) => void;
   onUpdateFpClient?: (client: FamilyPlanningClient) => void;
   onAddFpVisit?: (visit: Omit<FamilyPlanningVisit, 'id'>) => void;
@@ -131,6 +132,7 @@ export default function NurseTriage({
   onAddArtVisit = () => {},
   fpClients = [],
   fpVisits = [],
+  isLoadingData = false,
   clinicSettings,
   onAddFpClient = () => {},
   onUpdateFpClient = () => {},
@@ -405,9 +407,7 @@ export default function NurseTriage({
 
   const billingSummary = useMemo(() => {
     const baseConsult = clinicSettings?.defaultConsultationFee ?? 0;
-    const baseReg = clinicSettings?.defaultRegistrationFee ?? 0;
     const consultResolved = resolveItemTariffPrice(baseConsult, 'C-FEE', selectedProvider);
-    const regResolved = resolveItemTariffPrice(baseReg, 'REG-FEE', selectedProvider);
     const consultSplit = calculateCopayAndClaim(consultResolved.price, selectedProvider);
     return {
       tierName: selectedProvider
@@ -418,7 +418,6 @@ export default function NurseTriage({
             ? 'Insurance Tariff (No active insurer selected)'
             : 'Standard Cash Tariff (100% Patient)',
       consultFee: consultResolved.price,
-      regFee: regResolved.price,
       copayPercent: selectedProvider ? selectedProvider.copayPercent : 100,
       patientConsultPayable: consultSplit.copayAmount,
       insurerConsultPayable: consultSplit.claimAmount,
@@ -1009,19 +1008,18 @@ export default function NurseTriage({
 
       {/* View: Family Planning */}
       {activeTab === 'family_planning' && (
-        <Suspense fallback={<div className="p-4 text-sm text-muted-foreground font-body" role="status">Loading family planning...</div>}>
-          <FamilyPlanningManager
-            fpClients={fpClients}
-            fpVisits={fpVisits}
-            patients={patients}
-            clinicSettings={clinicSettings}
-            onAddFpClient={onAddFpClient}
-            onUpdateFpClient={onUpdateFpClient}
-            onAddFpVisit={onAddFpVisit}
-            inventory={inventory}
-            currency={currency}
-          />
-        </Suspense>
+        <FamilyPlanningManager
+          fpClients={fpClients}
+          fpVisits={fpVisits}
+          isLoadingData={isLoadingData}
+          patients={patients}
+          clinicSettings={clinicSettings}
+          onAddFpClient={onAddFpClient}
+          onUpdateFpClient={onUpdateFpClient}
+          onAddFpVisit={onAddFpVisit}
+          inventory={inventory}
+          currency={currency}
+        />
       )}
 
       {/* View: Register New Patient - Revised Reception & Queue Routing Workflow */}
@@ -1604,7 +1602,7 @@ export default function NurseTriage({
                     </div>
                   </div>
 
-                  {/* Live Tariff Tier & Consultation Fee Strip */}
+                  {/* Registration is free; service charges are shown and billed by the relevant clinic. */}
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
@@ -1616,7 +1614,7 @@ export default function NurseTriage({
                     </div>
                     <div className="text-right font-mono">
                       <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans font-semibold">
-                        Consultation fee
+                        OPD consultation service fee
                       </div>
                       <div className="font-bold text-teal-700 dark:text-teal-300">
                         {currency} {billingSummary.consultFee.toLocaleString()}
@@ -1626,6 +1624,9 @@ export default function NurseTriage({
                           </span>
                         )}
                       </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Registration is free. This service fee is billed only if an OPD consultation is provided.
+                      </p>
                     </div>
                   </div>
                 </div>

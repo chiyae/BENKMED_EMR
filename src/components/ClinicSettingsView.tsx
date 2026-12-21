@@ -180,8 +180,8 @@ export default function ClinicSettingsView({
   const [consultationFee, setConsultationFee] = useState<string>(
     settings.defaultConsultationFee !== undefined ? settings.defaultConsultationFee.toString() : '1500'
   );
-  const [registrationFee, setRegistrationFee] = useState<string>(
-    settings.defaultRegistrationFee !== undefined ? settings.defaultRegistrationFee.toString() : '0'
+  const [artAccessFee, setArtAccessFee] = useState<string>(
+    (settings.defaultArtAccessFee ?? settings.defaultConsultationFee ?? 1500).toString()
   );
 
   useEffect(() => {
@@ -212,10 +212,8 @@ export default function ClinicSettingsView({
     if (settings.defaultConsultationFee !== undefined) {
       setConsultationFee(settings.defaultConsultationFee.toString());
     }
-    if (settings.defaultRegistrationFee !== undefined) {
-      setRegistrationFee(settings.defaultRegistrationFee.toString());
-    }
-  }, [settings.defaultConsultationFee, settings.defaultRegistrationFee]);
+    setArtAccessFee((settings.defaultArtAccessFee ?? settings.defaultConsultationFee ?? 1500).toString());
+  }, [settings.defaultConsultationFee, settings.defaultArtAccessFee]);
 
 
   const [isCustomCurrencyMode, setIsCustomCurrencyMode] = useState(() => {
@@ -894,16 +892,11 @@ export default function ClinicSettingsView({
 
     setConsultationServices(updatedServices);
 
-    // 2. Update defaultConsultationFee / defaultRegistrationFee if standard services were edited
+    // 2. Update the baseline consultation fee if the standard service was edited
     let newDefaultConsultFee = settings.defaultConsultationFee;
-    let newDefaultRegFee = settings.defaultRegistrationFee;
     if (editingConsultationItem.id === 'CONS-OPD-01') {
       newDefaultConsultFee = parsedPrice;
       setConsultationFee(parsedPrice.toString());
-    }
-    if (editingConsultationItem.id === 'REG-OPD-01') {
-      newDefaultRegFee = parsedPrice;
-      setRegistrationFee(parsedPrice.toString());
     }
 
     // 3. Update insurance providers' customTariffs
@@ -928,8 +921,7 @@ export default function ClinicSettingsView({
       ...settings,
       customConsultationServices: updatedServices,
       insuranceProviders: updatedProviders,
-      defaultConsultationFee: newDefaultConsultFee,
-      defaultRegistrationFee: newDefaultRegFee
+      defaultConsultationFee: newDefaultConsultFee
     });
     if (onUpdateInsuranceProviders) {
       onUpdateInsuranceProviders(updatedProviders);
@@ -1409,7 +1401,8 @@ export default function ClinicSettingsView({
     const finalPrefix = prefixInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'P';
 
     const parsedConsultFee = consultationFee.trim() !== '' ? Math.max(0, parseFloat(consultationFee) || 0) : 1500;
-    const parsedRegFee = registrationFee.trim() !== '' ? Math.max(0, parseFloat(registrationFee) || 0) : 500;
+    const parsedArtAccessFee =
+      artAccessFee.trim() !== '' ? Math.max(0, parseFloat(artAccessFee) || 0) : (settings.defaultConsultationFee ?? 1500);
 
     onSaveSettings({
       ...settings,
@@ -1423,7 +1416,8 @@ export default function ClinicSettingsView({
       clinicEmail: clinicEmail.trim() || undefined,
       clinicTagline: clinicTagline.trim() || undefined,
       defaultConsultationFee: parsedConsultFee,
-      defaultRegistrationFee: parsedRegFee,
+      defaultRegistrationFee: 0,
+      defaultArtAccessFee: parsedArtAccessFee,
       customConsultationServices: consultationServices,
       customProcedures: clinicalProcedures
     });
@@ -1781,10 +1775,10 @@ export default function ClinicSettingsView({
               <div>
                 <label className="block text-xs font-mono font-bold text-[#1a1d33] dark:text-white uppercase tracking-wider flex items-center gap-1.5">
                   <Stethoscope className="w-4 h-4 text-[#5b3fd0] dark:text-[#c4b5fd]" />
-                  4. Baseline Consultation & Triage Fees (Cash)
+                  4. Baseline Service Fees (Cash)
                 </label>
                 <p className="text-xs text-[#4a5072] dark:text-[#b4bad6] font-sans mt-0.5">
-                  Standard baseline cash rates. (For procedures, lab tests & medicine tariffs, see the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer hover:underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab).
+                  Registration is free. Configure service charges below; for procedures, lab tests & medicine tariffs, see the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer hover:underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab.
                 </p>
               </div>
               <span className="text-[11px] font-mono text-[#4a5072] dark:text-[#b4bad6] bg-white dark:bg-[#151a33] px-2.5 py-0.5 rounded-[6px] border border-[#d9dcee] dark:border-[#2c3262] self-start sm:self-auto">
@@ -1793,7 +1787,7 @@ export default function ClinicSettingsView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              <div className="p-4 bg-white dark:bg-[#151a33] rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] space-y-2">
+              <div className="p-4 bg-white dark:bg-slate-800 rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-[#1a1d33] dark:text-white flex items-center gap-1.5">
                     <Stethoscope className="w-3.5 h-3.5 text-[#5b3fd0] dark:text-[#c4b5fd]" />
@@ -1822,14 +1816,14 @@ export default function ClinicSettingsView({
                 </p>
               </div>
 
-              <div className="p-4 bg-white dark:bg-[#151a33] rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] space-y-2">
+              <div className="p-4 bg-white dark:bg-slate-800 rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-[#1a1d33] dark:text-white flex items-center gap-1.5">
                     <Receipt className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    OPD Registration & Triage Fee (Cash)
+                    ART Access Fee (Cash)
                   </label>
                   <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[6px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    Per Check-in
+                    Per ART Visit
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1840,14 +1834,14 @@ export default function ClinicSettingsView({
                     type="number"
                     min="0"
                     step="any"
-                    value={registrationFee}
-                    onChange={(e) => setRegistrationFee(e.target.value)}
-                    placeholder="e.g. 500 (or 0 for free)"
+                    value={artAccessFee}
+                    onChange={(e) => setArtAccessFee(e.target.value)}
+                    placeholder="e.g. 1500 (or 0 for free)"
                     className="w-full text-sm font-mono tabular-nums font-bold border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] px-3 py-2 bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]"
                   />
                 </div>
                 <p className="text-[11px] text-[#4a5072] dark:text-[#b4bad6]">
-                  Set to <strong>0</strong> for free registration (recommended). If set above 0, a fee will be automatically added to the patient invoice at check-in. This is the single control point for registration charges — change it here and it applies everywhere.
+                  Charged once for the ART service visit. ARV medicines are not billed; patient registration is always free.
                 </p>
               </div>
             </div>

@@ -22,10 +22,12 @@ import FpVitalsTrendModal from './FpVitalsTrendModal';
 import FpClientEnrollmentPage from './FpClientEnrollmentPage';
 import FpReportsView from './FpReportsView';
 import FpClientPrintModal from './FpClientPrintModal';
+import { findFamilyPlanningInventoryItem } from '../utils/fpInventory';
 
 interface FamilyPlanningManagerProps {
   fpClients: FamilyPlanningClient[];
   fpVisits: FamilyPlanningVisit[];
+  isLoadingData?: boolean;
   patients: Patient[];
   clinicSettings?: ClinicSettings;
   onAddFpClient: (client: Omit<FamilyPlanningClient, 'id'>) => void;
@@ -535,6 +537,7 @@ type FpVisitType =
 export default function FamilyPlanningManager({
   fpClients,
   fpVisits,
+  isLoadingData = false,
   patients,
   clinicSettings,
   onAddFpClient,
@@ -657,6 +660,10 @@ export default function FamilyPlanningManager({
   );
 
   const matchClientMethodDef = (client: FamilyPlanningClient): FpMethodDefinition => {
+    const stockItem = findFamilyPlanningInventoryItem(client.currentMethod || '', contraInventory);
+    const stockMethod = stockItem && availableFpMethods.find(method => method.id === stockItem.id);
+    if (stockMethod) return stockMethod;
+
     return (
       availableFpMethods.find(
         m =>
@@ -1175,6 +1182,19 @@ export default function FamilyPlanningManager({
       `Clinical encounter saved for ${client.patientName}. Billed ${currency} ${parsedFee.toLocaleString()}. Next return ${resolvedNext}.`
     );
   };
+
+  if (isLoadingData && fpClients.length === 0 && fpVisits.length === 0) {
+    return (
+      <section
+        className="rounded-[14px] border border-slate-200 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-800"
+        role="status"
+        aria-live="polite"
+      >
+        <p className="font-semibold text-foreground">Loading Family Planning records...</p>
+        <p className="mt-1 text-sm text-muted-foreground">Client and visit entries are syncing.</p>
+      </section>
+    );
+  }
 
   if (viewMode === 'enroll') {
     return (

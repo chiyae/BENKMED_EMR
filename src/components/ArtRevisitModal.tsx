@@ -42,6 +42,7 @@ interface ArtRevisitModalProps {
   artClients: ArtClient[];
   patients?: Patient[];
   inventory?: InventoryItem[];
+  artAccessFee: number;
   onSelectClient?: (client: ArtClient) => void;
   onAddArtVisit: (visit: Omit<ArtVisit, 'id'>) => void;
   onUpdateArtClient: (client: ArtClient) => void;
@@ -56,6 +57,7 @@ export default function ArtRevisitModal({
   artClients,
   patients = [],
   inventory = [],
+  artAccessFee,
   onSelectClient,
   onAddArtVisit,
   onUpdateArtClient,
@@ -95,7 +97,6 @@ export default function ArtRevisitModal({
   const [nextAppointmentDate, setNextAppointmentDate] = useState<string>('');
 
   // 7. Billing & Financial Record
-  const [billingAmount, setBillingAmount] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [paymentStatus, setPaymentStatus] = useState<'paid' | 'pending' | 'exempted' | 'insurance'>('paid');
 
@@ -185,7 +186,7 @@ export default function ArtRevisitModal({
     const supNum = parseInt(tabletsSupplied, 10) || 0;
     const missedNum = parseInt(missedDoses, 10) || 0;
     const weightNum = parseFloat(weightKg) || 0;
-    const billNum = parseFloat(billingAmount) || 0;
+    const billNum = paymentStatus === 'exempted' ? 0 : artAccessFee;
     const totalTabs = remNum + supNum;
 
     const finalNextDate = nextAppointmentDate || calculationResult.nextAppointmentDate;
@@ -206,6 +207,8 @@ export default function ArtRevisitModal({
       regimenCode: currentRegimenItem ? (currentRegimenItem.code || currentRegimenItem.id) : selectedRegimenCode,
       nextAppointmentDate: finalNextDate,
       calculationFormula: calculationResult.formulaDescription,
+      consultationFee: billNum,
+      dispensingFee: 0,
       feeCharged: billNum,
       billingAmount: billNum,
       paymentStatus,
@@ -548,7 +551,7 @@ export default function ArtRevisitModal({
                   <div className="flex items-center justify-between border-b border-[#d9dcee] dark:border-[#2c3262] pb-1.5">
                     <span className="text-xs font-bold text-[#1a1d33] dark:text-white flex items-center gap-1.5">
                       <CreditCard className="w-3.5 h-3.5 text-[#7c5cf0]" />
-                      <span>Visit Billing &amp; Dispensing Fee</span>
+                      <span>ART Service Access Fee</span>
                     </span>
                     <span className="text-[10px] font-mono font-bold text-[#4a5072] dark:text-[#b4bad6]">
                       {currency}
@@ -558,16 +561,16 @@ export default function ArtRevisitModal({
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="block text-[10px] font-bold text-[#4a5072] dark:text-[#b4bad6] mb-0.5">
-                        Fee ({currency}) <span className="text-rose-500">*</span>
+                        ART access fee ({currency})
                       </label>
                       <input
                         type="number"
                         min="0"
-                        required
-                        value={billingAmount}
-                        onChange={(e) => setBillingAmount(e.target.value)}
+                        value={paymentStatus === 'exempted' ? 0 : artAccessFee}
+                        readOnly
+                        aria-label="Configured ART access fee"
                         placeholder="0"
-                        className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#151a33] border border-[#b9bfdc] dark:border-[#3a4180] rounded-[8px] font-mono font-bold text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#151a33] border border-[#b9bfdc] dark:border-[#3a4180] rounded-[8px] font-mono font-bold text-emerald-600 dark:text-emerald-400"
                       />
                     </div>
                     <div>

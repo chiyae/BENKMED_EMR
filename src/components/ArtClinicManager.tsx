@@ -17,6 +17,7 @@ import ArtClientEnrollmentPage from './ArtClientEnrollmentPage';
 import ArtRevisitModal from './ArtRevisitModal';
 import ArtClientPrintModal from './ArtClientPrintModal';
 import { calculateNextAppointment, getAppointmentUrgency } from '../utils/artUtils';
+import { getArtAccessFee } from '../utils/artBilling';
 
 interface ArtClinicManagerProps {
   artClients: ArtClient[];
@@ -54,10 +55,6 @@ export default function ArtClinicManager({
   const [quickClientId, setQuickClientId] = useState<string>('');
   const [quickVisitType, setQuickVisitType] = useState<QuickVisitType>('Refill');
   const [quickSupplyDays, setQuickSupplyDays] = useState<number>(30);
-  const [quickConsultFee, setQuickConsultFee] = useState<string>(() =>
-    String(clinicSettings?.defaultConsultationFee ?? 2000)
-  );
-  const [quickDispFee, setQuickDispFee] = useState<string>('3000');
   const [quickPaymentMethod, setQuickPaymentMethod] = useState<string>('Cash');
   const [quickPaymentStatus, setQuickPaymentStatus] = useState<'paid' | 'pending' | 'exempted' | 'insurance'>('paid');
 
@@ -178,9 +175,7 @@ export default function ArtClinicManager({
     return calculateNextAppointment(todayIso, rem, quickSupplyDays);
   }, [todayIso, quickClient, quickSupplyDays]);
 
-  const consultNum = quickPaymentStatus === 'exempted' ? 0 : Math.max(0, Number(quickConsultFee) || 0);
-  const dispNum = quickPaymentStatus === 'exempted' ? 0 : Math.max(0, Number(quickDispFee) || 0);
-  const quickTotal = consultNum + dispNum;
+  const quickTotal = getArtAccessFee(clinicSettings, quickPaymentStatus);
 
   const openQuickLogForClient = (client?: ArtClient | null) => {
     setFlashMessage('');
@@ -224,8 +219,8 @@ export default function ArtClinicManager({
       regimenCode: matchedArv?.code || quickClient.regimenCode || '15A',
       nextAppointmentDate: quickCalc.nextAppointmentDate,
       calculationFormula: quickCalc.formulaDescription,
-      consultationFee: consultNum,
-      dispensingFee: dispNum,
+      consultationFee: quickTotal,
+      dispensingFee: 0,
       feeCharged: quickTotal,
       billingAmount: quickTotal,
       paymentStatus: quickPaymentStatus,
@@ -392,7 +387,7 @@ export default function ArtClinicManager({
             {currency} {totalBilling.toLocaleString()}
           </div>
           <div className="text-[12px] text-[#4a5072] dark:text-[#b4bad6]">
-            Consultation and dispensing revenue
+            ART access fee revenue
           </div>
         </button>
       </section>
@@ -488,29 +483,15 @@ export default function ArtClinicManager({
 
                 <div className="lg:col-span-2 min-w-0">
                   <label className="block text-[11px] font-bold tracking-[0.04em] text-[#4a5072] dark:text-[#b4bad6] mb-1">
-                    CONSULTATION ({currency})
+                    ART ACCESS FEE ({currency})
                   </label>
                   <input
                     type="number"
                     min="0"
-                    value={quickConsultFee}
-                    disabled={quickPaymentStatus === 'exempted'}
-                    onChange={e => setQuickConsultFee(e.target.value)}
-                    className="w-full min-h-[38px] px-2.5 rounded-[8px] bg-[#f0f2fa] dark:bg-[#1b2141] border border-[#d9dcee] dark:border-[#2c3262] text-[#1a1d33] dark:text-[#e8eaf6] text-[13px] tabular-nums disabled:opacity-50"
-                  />
-                </div>
-
-                <div className="lg:col-span-2 min-w-0">
-                  <label className="block text-[11px] font-bold tracking-[0.04em] text-[#4a5072] dark:text-[#b4bad6] mb-1">
-                    DISPENSING ({currency})
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={quickDispFee}
-                    disabled={quickPaymentStatus === 'exempted'}
-                    onChange={e => setQuickDispFee(e.target.value)}
-                    className="w-full min-h-[38px] px-2.5 rounded-[8px] bg-[#f0f2fa] dark:bg-[#1b2141] border border-[#d9dcee] dark:border-[#2c3262] text-[#1a1d33] dark:text-[#e8eaf6] text-[13px] tabular-nums disabled:opacity-50"
+                    value={quickPaymentStatus === 'exempted' ? 0 : getArtAccessFee(clinicSettings)}
+                    readOnly
+                    aria-label="Configured ART access fee"
+                    className="w-full min-h-[38px] px-2.5 rounded-[8px] bg-[#f0f2fa] dark:bg-[#1b2141] border border-[#d9dcee] dark:border-[#2c3262] text-[#1a1d33] dark:text-[#e8eaf6] text-[13px] tabular-nums"
                   />
                 </div>
 
@@ -792,8 +773,7 @@ export default function ArtClinicManager({
                       <th className="py-2 px-3">CLIENT</th>
                       <th className="py-2 px-3">TYPE / REGIMEN</th>
                       <th className="py-2 px-3 text-right">DAYS</th>
-                      <th className="py-2 px-3 text-right">CONSULT</th>
-                      <th className="py-2 px-3 text-right">DISPENSING</th>
+                      <th className="py-2 px-3 text-right">ACCESS FEE</th>
                       <th className="py-2 px-3.5 text-right">TOTAL</th>
                     </tr>
                   </thead>
@@ -801,13 +781,6 @@ export default function ArtClinicManager({
                     {displayedVisits.map(visit => {
                       const linked = clientById.get(visit.artClientId) || clientById.get(visit.patientId);
                       const total = visit.billingAmount ?? visit.feeCharged ?? 0;
-                      const consult = visit.consultationFee ?? 0;
-                      const disp =
-                        visit.dispensingFee !== undefined
-                          ? visit.dispensingFee
-                          : visit.consultationFee !== undefined
-                          ? Math.max(0, total - consult)
-                          : total;
                       const typeLabel =
                         visit.visitTypeLabel ||
                         (visit.visitType === 'routine_refill'
@@ -842,10 +815,7 @@ export default function ArtClinicManager({
                             {visit.tabletsSupplied}
                           </td>
                           <td className="py-2.5 px-3 text-right text-[#4a5072] dark:text-[#b4bad6]">
-                            {consult.toLocaleString()}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-[#4a5072] dark:text-[#b4bad6]">
-                            {disp.toLocaleString()}
+                            {total.toLocaleString()}
                           </td>
                           <td className="py-2.5 px-3.5 text-right">
                             <div className="font-bold text-[#0b0e1f] dark:text-white">
@@ -890,6 +860,7 @@ export default function ArtClinicManager({
         artClients={artClients}
         patients={patients}
         inventory={inventory}
+        artAccessFee={getArtAccessFee(clinicSettings)}
         onSelectClient={c => setSelectedClientForModal(c)}
         onAddArtVisit={v => {
           onAddArtVisit(v);
