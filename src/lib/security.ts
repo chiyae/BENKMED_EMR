@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { ensureStaffModulesColumn } from '../db/ensureSchema.ts';
 import { auditLogsTable, authSessionsTable, loginRateLimitsTable, staffUsersTable } from '../db/schema.ts';
-import { getDefaultModulesForRole, sanitizeAllowedModules } from '../utils/accessControl';
+import { getDefaultModulesForRole, sanitizeAllowedModules } from '../utils/accessControl.ts';
 import type { UserRole } from '../types';
 
 export const IDLE_TIMEOUT_MS = process.env.IDLE_TIMEOUT_MS
