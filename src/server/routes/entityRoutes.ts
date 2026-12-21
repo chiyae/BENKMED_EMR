@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { eq, getTableColumns } from 'drizzle-orm';
 import * as schema from '../../db/schema.ts';
 import { withRlsContext } from '../../db/rls.ts';
-import { ensureStaffModulesColumn } from '../../db/ensureSchema.ts';
+import {
+  ensureConsultationAmendmentColumns,
+  ensureStaffModulesColumn,
+} from '../../db/ensureSchema.ts';
 import { hashPassword } from '../../lib/auth.ts';
 import { getEffectiveRolesForUser, resolveAuthorizedRole, validatePasswordStrength, writeAuditLog } from '../../lib/security.ts';
 import { sanitizeAllowedModules } from '../../utils/accessControl.ts';
@@ -156,7 +159,6 @@ export function createEntityRouter(): Router {
       if (!table) {
         return res.status(400).json({ error: `Unknown entity: ${entityName}` });
       }
-
       const authorizedRole = resolveAuthorizedRole(req.authUser, entityName, 'write');
       if (!authorizedRole) {
         await writeAuditLog({
@@ -171,6 +173,9 @@ export function createEntityRouter(): Router {
           details: { action: 'write' },
         });
         return res.status(403).json({ error: `Role "${req.authUser.role}" is not permitted to modify ${entityName}.` });
+      }
+      if (entityName === 'consultations') {
+        await ensureConsultationAmendmentColumns();
       }
 
       const rawData = { ...req.body };
@@ -199,6 +204,23 @@ export function createEntityRouter(): Router {
       }
 
       const data = filterToSchemaColumns(table, rawData);
+      if (entityName === 'consultations' && rawData.amendsConsultationId) {
+        if (typeof rawData.amendsConsultationId !== 'string' || rawData.amendsConsultationId === data.id) {
+          return res.status(400).json({ error: 'A valid source consultation is required.' });
+        }
+        const reason = typeof rawData.amendmentReason === 'string' ? rawData.amendmentReason.trim() : '';
+        if (!reason) {
+          return res.status(400).json({ error: 'An amendment reason is required.' });
+        }
+        data.amendmentReason = reason;
+        data.amendedAt = new Date().toISOString();
+        data.amendedBy = req.authUser.name;
+      } else if (entityName === 'consultations') {
+        delete data.amendsConsultationId;
+        delete data.amendmentReason;
+        delete data.amendedAt;
+        delete data.amendedBy;
+      }
       if (newPasswordHash) {
         data.password_hash = newPasswordHash;
       }
@@ -226,6 +248,37 @@ export function createEntityRouter(): Router {
 
       const outcome = await withRlsContext({ ...req.authUser, role: authorizedRole }, async (tx) => {
         const existing = await tx.select().from(table).where(eq(table.id, data.id)).limit(1);
+        if (entityName === 'consultations' && data.amendsConsultationId) {
+          if (existing.length > 0) return 'amendment_id_conflict';
+          const sourceRows = await tx
+            .select()
+            .from(table)
+            .where(eq(table.id, data.amendsConsultationId))
+            .limit(1);
+          if (sourceRows.length === 0 || sourceRows[0].patientId !== data.patientId) {
+            return 'invalid_amendment_source';
+          }
+          await tx.insert(table).values(data);
+          await tx.insert(schema.auditLogsTable).values({
+            id: `AUD-${crypto.randomUUID()}`,
+            eventType: 'CONSULTATION_AMENDED',
+            actorId: req.authUser.id,
+            actorName: req.authUser.name,
+            actorRole: req.authUser.role,
+            targetEntity: 'consultations',
+            targetId: data.amendsConsultationId,
+            ipAddress: getClientIp(req),
+            status: 'success',
+            details: {
+              amendmentId: data.id,
+              amendmentReason: data.amendmentReason,
+            },
+          });
+          return 'amended';
+        }
+        if (entityName === 'consultations' && existing.length > 0) {
+          return 'consultation_immutable';
+        }
         if (existing.length > 0) {
           const currentRow = existing[0] as Record<string, any>;
 
@@ -281,6 +334,15 @@ export function createEntityRouter(): Router {
       if (outcome === 'missing_password') {
         return res.status(400).json({ error: 'Password is required when creating a new staff user' });
       }
+      if (outcome === 'amendment_id_conflict') {
+        return res.status(409).json({ error: 'This amendment already exists and cannot be changed.' });
+      }
+      if (outcome === 'invalid_amendment_source') {
+        return res.status(400).json({ error: 'The source consultation could not be found for this patient.' });
+      }
+      if (outcome === 'consultation_immutable') {
+        return res.status(409).json({ error: 'Completed consultations are immutable. Create a linked amendment instead.' });
+      }
 
       if (AUDIT_SENSITIVE_ENTITIES.has(entityName)) {
         await writeAuditLog({
@@ -294,7 +356,6 @@ export function createEntityRouter(): Router {
           status: 'success',
         });
       }
-
       res.json({ success: true, id: data.id });
     } catch (err: any) {
       if (err?.code === '42501' || err?.cause?.code === '42501') {
@@ -337,6 +398,19 @@ export function createEntityRouter(): Router {
           details: { action: 'delete' },
         });
         return res.status(403).json({ error: `Role "${req.authUser.role}" is not permitted to delete from ${entityName}.` });
+      }
+      if (entityName === 'consultations') {
+        await writeAuditLog({
+          eventType: 'CONSULTATION_DELETE_BLOCKED',
+          actorId: req.authUser.id,
+          actorName: req.authUser.name,
+          actorRole: req.authUser.role,
+          targetEntity: entityName,
+          targetId: id,
+          ipAddress: getClientIp(req),
+          status: 'blocked',
+        });
+        return res.status(409).json({ error: 'Completed consultations are immutable and cannot be deleted.' });
       }
 
       const deleteResult = await withRlsContext({ ...req.authUser, role: authorizedDeleteRole }, async (tx) => {

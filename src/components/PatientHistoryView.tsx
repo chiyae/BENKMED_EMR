@@ -22,6 +22,9 @@ interface PatientHistoryViewProps {
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
   onBack: () => void;
+  backLabel?: string;
+  onStartConsultation?: () => void;
+  onAmendConsultation?: (consultationId: string) => void;
   onInspectLabReport?: (lab: LabTest) => void;
   hideHeader?: boolean;
 }
@@ -84,6 +87,10 @@ interface HistoryVisit {
   labs: VisitLabItem[];
   rx: VisitRxItem[];
   plan: string;
+  amendsConsultationId?: string;
+  amendmentReason?: string;
+  amendedAt?: string;
+  amendedBy?: string;
 }
 
 const CHRONIC_KEYWORDS = [
@@ -260,6 +267,9 @@ export default function PatientHistoryView({
   insuranceProviders = [],
   clinicSettings,
   onBack,
+  backLabel = 'Back to consultation',
+  onStartConsultation,
+  onAmendConsultation,
   onInspectLabReport,
   hideHeader = false,
 }: PatientHistoryViewProps) {
@@ -527,6 +537,10 @@ export default function PatientHistoryView({
         labs: labItems,
         rx: rxItems,
         plan: c.notes || '',
+        amendsConsultationId: c.amendsConsultationId,
+        amendmentReason: c.amendmentReason,
+        amendedAt: c.amendedAt,
+        amendedBy: c.amendedBy,
       };
     });
 
@@ -858,6 +872,9 @@ export default function PatientHistoryView({
     }
     return filteredVisits[0];
   }, [filteredVisits, selectedVisitId]);
+  const activeConsultation = activeVisit
+    ? consultations.find((consultation) => consultation.id === activeVisit.id)
+    : undefined;
 
   const handlePrintSummary = () => {
     setFlashMessage('History summary prepared for printing.');
@@ -878,13 +895,23 @@ export default function PatientHistoryView({
               onClick={onBack}
               className="min-h-[40px] px-3.5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
-              ← Back to consultation
+              ← {backLabel}
             </button>
 
             <div className="text-[13px] text-[#4a5072] dark:text-[#b4bad6]">
               Consultation <span aria-hidden="true">›</span>{' '}
               <span className="text-[#0b0e1f] dark:text-white font-semibold">Patient History</span>
             </div>
+
+            {onStartConsultation && (
+              <button
+                type="button"
+                onClick={onStartConsultation}
+                className="min-h-[40px] px-3.5 rounded-[10px] bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[14px] cursor-pointer transition-colors whitespace-nowrap"
+              >
+                Start / Resume Consultation
+              </button>
+            )}
 
             <span className="sm:ml-auto flex items-center gap-2.5 flex-wrap text-[#4a5072] dark:text-[#b4bad6]">
               <b className="text-[#1a1d33] dark:text-[#e8eaf6] text-[16px]">{patient.name}</b>
@@ -1054,6 +1081,11 @@ export default function PatientHistoryView({
                           {leadDx.status}: {leadDx.name}
                         </span>
                       )}
+                      {v.amendsConsultationId && (
+                        <span className="mt-1 inline-block rounded bg-amber-100 dark:bg-amber-900/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                          Amendment
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1077,7 +1109,27 @@ export default function PatientHistoryView({
                   <span className="text-[#4a5072] dark:text-[#b4bad6] text-[12px] font-bold border border-[#b9bfdc] dark:border-[#3a4180] rounded-full px-3 py-1 whitespace-nowrap">
                     {activeVisit.sickLabel}
                   </span>
+                  {activeConsultation && onAmendConsultation && (
+                    <button
+                      type="button"
+                      onClick={() => onAmendConsultation(activeConsultation.id)}
+                      className="min-h-[38px] px-3 rounded-[9px] bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      Create amendment
+                    </button>
+                  )}
                 </div>
+
+                {activeVisit.amendsConsultationId && (
+                  <div className="mt-3 rounded-[10px] border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[12px] text-amber-900 dark:text-amber-200">
+                    <b>Amendment to consultation {activeVisit.amendsConsultationId}</b>
+                    <p className="mt-0.5">{activeVisit.amendmentReason || 'No reason recorded.'}</p>
+                    <p className="mt-0.5 text-[11px]">
+                      {activeVisit.amendedBy || activeVisit.clinician}
+                      {activeVisit.amendedAt ? ` · ${new Date(activeVisit.amendedAt).toLocaleString()}` : ''}
+                    </p>
+                  </div>
+                )}
 
                 {/* 4-Card Visit Vitals Strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">

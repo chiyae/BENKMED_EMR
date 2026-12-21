@@ -34,6 +34,20 @@ export interface AvailableLabOption {
   price: number;
 }
 
+export interface ConsultationSubmission {
+  symptoms: string;
+  historyOfPresentingComplaint: string;
+  diagnosis: string;
+  diagnosisStatus: DiagnosisStatus;
+  diagnosisNotes?: string;
+  visitType: 'Consultation' | 'Review' | 'Follow-up';
+  sickOffDays?: number;
+  notes: string;
+  prescribedDrugs: PrescriptionItem[];
+  orderedLabTests: AvailableLabOption[];
+  amendmentReason?: string;
+}
+
 interface ConsultationWorkspaceProps {
   patient: Patient;
   vitals: Vitals[];
@@ -47,6 +61,7 @@ interface ConsultationWorkspaceProps {
   diagnosesList?: string[];
   availableLabs: AvailableLabOption[];
   existingDraft?: ConsultationDraft;
+  editingConsultation?: Consultation;
   currency: string;
   consultationFee: number;
   onBackToQueue: () => void;
@@ -62,18 +77,8 @@ interface ConsultationWorkspaceProps {
     sickOffDays?: number;
   }) => void;
   onSaveDraft: (draft: ConsultationDraft) => void;
-  onSubmitConsult: (payload: {
-    symptoms: string;
-    historyOfPresentingComplaint: string;
-    diagnosis: string;
-    diagnosisStatus: DiagnosisStatus;
-    diagnosisNotes?: string;
-    visitType: 'Consultation' | 'Review' | 'Follow-up';
-    sickOffDays?: number;
-    notes: string;
-    prescribedDrugs: PrescriptionItem[];
-    orderedLabTests: AvailableLabOption[];
-  }) => void;
+  onCancelAmendment?: () => void;
+  onSubmitConsult: (payload: ConsultationSubmission) => void;
 }
 
 const UNIT_ABBR: Record<DurationUnit, string> = {
@@ -235,6 +240,7 @@ export default function ConsultationWorkspace({
   diagnosesList = [],
   availableLabs,
   existingDraft,
+  editingConsultation,
   currency,
   consultationFee,
   onBackToQueue,
@@ -242,11 +248,13 @@ export default function ConsultationWorkspace({
   onOpenLabResultsModal,
   onOpenPrintModal,
   onSaveDraft,
+  onCancelAmendment,
   onSubmitConsult,
 }: ConsultationWorkspaceProps) {
   const [flash, setFlash] = useState<string>('');
   const [triedSign, setTriedSign] = useState(false);
   const [signedNotice, setSignedNotice] = useState<string>('');
+  const [amendmentReason, setAmendmentReason] = useState('');
 
   // Section 1: Presenting complaints
   const [complaints, setComplaints] = useState<ComplaintItem[]>(() =>
@@ -317,6 +325,7 @@ export default function ConsultationWorkspace({
     setRxReason('');
     setTriedSign(false);
     setSignedNotice('');
+    setAmendmentReason('');
     setFlash(existingDraft ? 'Loaded your saved consultation draft for this patient.' : '');
   }, [patient.id]);
 
@@ -740,6 +749,10 @@ export default function ConsultationWorkspace({
       setFlash('Add at least one presenting complaint and one diagnosis before signing.');
       return;
     }
+    if (editingConsultation && !amendmentReason.trim()) {
+      setFlash('Enter a reason for amending the completed consultation.');
+      return;
+    }
 
     const dxData = serializeDiagnosis();
     const finalPlan = buildPlanText();
@@ -757,7 +770,14 @@ export default function ConsultationWorkspace({
       notes: finalPlan,
       prescribedDrugs: rxList,
       orderedLabTests,
+      amendmentReason: editingConsultation ? amendmentReason.trim() : undefined,
     });
+
+    if (editingConsultation) {
+      setFlash('');
+      setSignedNotice('');
+      return;
+    }
 
     const nowClock = formatClock(new Date());
     const labCount = orderedLabTests.length;
@@ -773,7 +793,11 @@ export default function ConsultationWorkspace({
           }${rxList.length > 0 ? ' Prescription sent to the dispensary.' : ''}`;
 
     setFlash('');
-    setSignedNotice(msg);
+    if (labCount === 0) {
+      onBackToQueue();
+    } else {
+      setSignedNotice(msg);
+    }
   };
 
   // Vitals display rows
@@ -984,11 +1008,19 @@ export default function ConsultationWorkspace({
       {/* Active Consultation Patient Overview Card */}
       <section className="border border-[#d9dcee] dark:border-[#2c3262] rounded-[12px] bg-white dark:bg-[#151a33] px-3.5 py-3">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <b className="text-[16px] text-[#1a1d33] dark:text-white">Active consultation</b>
+          <b className="text-[16px] text-[#1a1d33] dark:text-white">
+            {editingConsultation ? 'Amending completed consultation' : 'Active consultation'}
+          </b>
           <span className="ml-auto text-[#5b3fd0] dark:text-[#c4b5fd] border border-[#5b3fd0] dark:border-[#c4b5fd] rounded-[8px] px-2.5 py-[3px] text-[12px] font-bold tabular-nums">
             GP consult rate: {currency} {consultationFee.toLocaleString()}
           </span>
         </div>
+
+        {editingConsultation && (
+          <p className="mt-2 text-[12px] text-amber-800 dark:text-amber-200">
+            This saves a linked amendment; the original consultation remains unchanged. Existing lab and prescription records are not modified.
+          </p>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mt-2.5">
           {/* PATIENT PROFILE */}
@@ -1350,6 +1382,8 @@ export default function ConsultationWorkspace({
             </div>
           </section>
 
+          {!editingConsultation && (
+          <>
           {/* 3. Laboratory investigations */}
           <section className="border border-[#d9dcee] dark:border-[#2c3262] rounded-[12px] bg-white dark:bg-[#151a33] px-3.5 py-3">
             <div className="flex items-center gap-2 mb-2.5 flex-wrap">
@@ -1698,6 +1732,8 @@ export default function ConsultationWorkspace({
               )}
             </div>
           </section>
+          </>
+          )}
         </div>
 
         {/* Right Column: Triage Vitals + Trend SVG, Clinical Tools, Consultation Summary */}
@@ -1970,6 +2006,26 @@ export default function ConsultationWorkspace({
               )}
             </div>
 
+            {editingConsultation && (
+              <div className="mt-3">
+                <label
+                  htmlFor="consultation-amendment-reason"
+                  className="block text-[#4a5072] dark:text-[#b4bad6] text-[11px] font-bold tracking-[0.04em] mb-[3px] uppercase"
+                >
+                  Reason for amendment *
+                </label>
+                <textarea
+                  id="consultation-amendment-reason"
+                  required
+                  value={amendmentReason}
+                  onChange={(event) => setAmendmentReason(event.target.value)}
+                  rows={2}
+                  placeholder="Explain why this completed consultation is being amended."
+                  className={`${inputClass} py-2 min-h-[56px] resize-y`}
+                />
+              </div>
+            )}
+
             {signedNotice ? (
               <div className="mt-3 space-y-2">
                 <div
@@ -1999,28 +2055,41 @@ export default function ConsultationWorkspace({
               </div>
             ) : (
               <div className="grid gap-2 mt-3">
+                {editingConsultation && (
+                  <button
+                    type="button"
+                    onClick={onCancelAmendment}
+                    className="min-h-[40px] px-3.5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] cursor-pointer transition-colors"
+                  >
+                    Cancel amendment
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSignAndFinalize}
                   className="min-h-[44px] px-4 rounded-[10px] border-0 bg-[#2563ff] hover:bg-[#1d4ed8] text-white font-bold text-[14px] cursor-pointer transition-colors"
                 >
-                  {orderedLabTests.length > 0 ? 'Send to lab & save draft' : 'Sign & finalize consult'}
+                  {editingConsultation
+                    ? 'Save amendment'
+                    : orderedLabTests.length > 0
+                    ? 'Send to lab & save draft'
+                    : 'Sign & finalize consult'}
                 </button>
                 <div className="flex gap-2">
-                  <button
+                  {!editingConsultation && <button
                     type="button"
                     onClick={handlePrintClick}
                     className="min-h-[40px] flex-1 px-3.5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] inline-flex items-center justify-center cursor-pointer transition-colors"
                   >
                     Print Rx / sick-off
-                  </button>
-                  <button
+                  </button>}
+                  {!editingConsultation && <button
                     type="button"
                     onClick={handleSaveDraftClick}
                     className="min-h-[40px] flex-1 px-3.5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] inline-flex items-center justify-center cursor-pointer transition-colors"
                   >
                     Save draft
-                  </button>
+                  </button>}
                 </div>
               </div>
             )}

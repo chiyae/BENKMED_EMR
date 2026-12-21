@@ -5,6 +5,7 @@ import { useIdleAutoLogout } from './hooks/useIdleAutoLogout';
 import { toast } from './lib/toast';
 import { clearAllSyncFailures, retryAllSyncFailures, trackedSync, useSyncFailures } from './lib/syncTracker';
 import { ToastViewport } from './components/ToastViewport';
+import type { ConsultationSubmission } from './components/ConsultationWorkspace';
 import { 
   Patient, 
   Encounter,
@@ -3141,6 +3142,70 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }
   };
 
+  const handleAmendConsultation = (
+    original: Consultation,
+    submission: ConsultationSubmission
+  ) => {
+    const timestamp = new Date().toISOString();
+    const amendmentId = `CA-${crypto.randomUUID()}`;
+    let activeEncounter =
+      (original.encounterId ? encounters.find((encounter) => encounter.id === original.encounterId) : undefined) ||
+      encounters.find((encounter) => encounter.patientId === original.patientId);
+
+    if (!activeEncounter) {
+      const newEncounter: Encounter = {
+        id: `ENC-${Date.now()}`,
+        patientId: original.patientId,
+        type: 'OPD',
+        checkInTime: timestamp,
+        status: 'in_progress',
+        destinationQueue: 'consultation',
+      };
+      activeEncounter = newEncounter;
+      setEncounters((previous) => [...previous, newEncounter]);
+      trackedSync(
+        '/api/entity/encounters',
+        { method: 'POST', body: JSON.stringify(newEncounter) },
+        'create consultation amendment encounter'
+      );
+    }
+
+    const amendment: Consultation = {
+      id: amendmentId,
+      patientId: original.patientId,
+      encounterId: activeEncounter.id,
+      vitalsId: original.vitalsId,
+      symptoms: submission.symptoms,
+      historyOfPresentingComplaint: submission.historyOfPresentingComplaint,
+      diagnosis: submission.diagnosis,
+      diagnosisStatus: submission.diagnosisStatus,
+      diagnosisNotes: submission.diagnosisNotes || original.diagnosisNotes,
+      visitType: original.visitType,
+      sickOffDays: submission.sickOffDays,
+      department: original.department,
+      notes: submission.notes,
+      consultedAt: timestamp,
+      consultedBy: currentUser?.name || 'Clinician',
+      labTestIds: original.labTestIds,
+      prescriptionId: original.prescriptionId,
+      price: 0,
+      amendsConsultationId: original.id,
+      amendmentReason: submission.amendmentReason?.trim(),
+      amendedAt: timestamp,
+      amendedBy: currentUser?.name || 'Clinician',
+    };
+
+    setConsultations((previous) => [...previous, amendment]);
+    trackedSync(
+      '/api/entity/consultations',
+      {
+        method: 'POST',
+        body: JSON.stringify(amendment),
+      },
+      'save consultation amendment'
+    );
+  };
+
   // 4. Doctor: Order Lab Test
   const handleAddLabOrder = (patientId: string, testName: string, price: number) => {
     const nextId = `L-${Date.now().toString().slice(-6)}-${labTests.length + 1}`;
@@ -4475,6 +4540,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 inventory={inventory}
                 insuranceProviders={insuranceProviders}
                 onAddConsultation={handleAddConsultation}
+                onAmendConsultation={handleAmendConsultation}
                 onAddLabOrder={handleAddLabOrder}
                 onAddPrescription={handleAddPrescription}
                 symptomsList={symptomsList}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { 
   Patient, 
   DestinationQueue,
@@ -55,11 +55,12 @@ import {
   ArrowRight,
   RotateCcw
 } from 'lucide-react';
-import ArtClinicManager from './ArtClinicManager';
-import FamilyPlanningManager from './FamilyPlanningManager';
 import PatientStickerModal from './PatientStickerModal';
 import AllPatientsDirectoryPage from './AllPatientsDirectoryPage';
 import { Button, Input, Select, Badge, Card, ClinicalAlert } from './ui';
+
+const ArtClinicManager = lazy(() => import('./ArtClinicManager'));
+const FamilyPlanningManager = lazy(() => import('./FamilyPlanningManager'));
 
 interface NurseTriageProps {
   patients: Patient[];
@@ -991,32 +992,36 @@ export default function NurseTriage({
 
       {/* View: ART Clinic */}
       {activeTab === 'art' && (
-        <ArtClinicManager 
-          artClients={artClients}
-          artVisits={artVisits}
-          patients={patients}
-          clinicSettings={clinicSettings}
-          onAddArtClient={onAddArtClient}
-          onUpdateArtClient={onUpdateArtClient}
-          onAddArtVisit={onAddArtVisit}
-          inventory={inventory}
-          currency={currency}
-        />
+        <Suspense fallback={<div className="p-4 text-sm text-muted-foreground font-body" role="status">Loading ART clinic...</div>}>
+          <ArtClinicManager
+            artClients={artClients}
+            artVisits={artVisits}
+            patients={patients}
+            clinicSettings={clinicSettings}
+            onAddArtClient={onAddArtClient}
+            onUpdateArtClient={onUpdateArtClient}
+            onAddArtVisit={onAddArtVisit}
+            inventory={inventory}
+            currency={currency}
+          />
+        </Suspense>
       )}
 
       {/* View: Family Planning */}
       {activeTab === 'family_planning' && (
-        <FamilyPlanningManager 
-          fpClients={fpClients}
-          fpVisits={fpVisits}
-          patients={patients}
-          clinicSettings={clinicSettings}
-          onAddFpClient={onAddFpClient}
-          onUpdateFpClient={onUpdateFpClient}
-          onAddFpVisit={onAddFpVisit}
-          inventory={inventory}
-          currency={currency}
-        />
+        <Suspense fallback={<div className="p-4 text-sm text-muted-foreground font-body" role="status">Loading family planning...</div>}>
+          <FamilyPlanningManager
+            fpClients={fpClients}
+            fpVisits={fpVisits}
+            patients={patients}
+            clinicSettings={clinicSettings}
+            onAddFpClient={onAddFpClient}
+            onUpdateFpClient={onUpdateFpClient}
+            onAddFpVisit={onAddFpVisit}
+            inventory={inventory}
+            currency={currency}
+          />
+        </Suspense>
       )}
 
       {/* View: Register New Patient - Revised Reception & Queue Routing Workflow */}

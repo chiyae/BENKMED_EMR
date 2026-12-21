@@ -16,6 +16,7 @@ import { SecurityAuditPanel } from './settings/SecurityAuditPanel';
 import { DatabaseBackupRestorePanel } from './settings/DatabaseBackupRestorePanel';
 import { AddClinicalServiceModal, EditTariffRateModal } from './settings/ServiceTariffModals';
 import { generateDrugSerialCode } from '../utils/drugCode';
+import { mergeLabCatalog } from '../utils/labCatalog';
 import {
   ALL_MODULE_KEYS,
   MODULE_DEFINITIONS,
@@ -1217,7 +1218,12 @@ export default function ClinicSettingsView({
     const rawLabPrice = editingLabPrice.trim() === '' ? 0 : parseFloat(editingLabPrice);
     const parsedPrice = !isNaN(rawLabPrice) && rawLabPrice >= 0 ? rawLabPrice : editingLabTariffItem.price;
 
-    const updatedLabsList = customLabsList.map(l => l.name === editingLabTariffItem.name ? { ...l, price: parsedPrice } : l);
+    const existingLab = customLabsList.some((lab) => lab.name === editingLabTariffItem.name);
+    const updatedLabsList = existingLab
+      ? customLabsList.map((lab) =>
+          lab.name === editingLabTariffItem.name ? { ...lab, price: parsedPrice } : lab
+        )
+      : [...customLabsList, { ...editingLabTariffItem, price: parsedPrice }];
     setCustomLabsList(updatedLabsList);
 
     const updatedProviders = insuranceProviders.map(prov => {
@@ -1377,6 +1383,16 @@ export default function ClinicSettingsView({
   );
   const [newLabName, setNewLabName] = useState('');
   const [newLabPrice, setNewLabPrice] = useState('1000');
+  const labCatalog = mergeLabCatalog(customLabsList);
+  const filteredLabCatalog = labCatalog.filter((lab) => {
+    const query = labSearchQuery.trim().toLowerCase();
+    return (
+      !query ||
+      lab.name.toLowerCase().includes(query) ||
+      (lab.category || '').toLowerCase().includes(query) ||
+      lab.parameters.some((parameter) => parameter.name.toLowerCase().includes(query))
+    );
+  });
 
   useEffect(() => {
     if (Array.isArray(settings.customLabTests)) {
@@ -2080,7 +2096,7 @@ export default function ClinicSettingsView({
                 }`}
               >
                 <TestTube className="w-3.5 h-3.5" />
-                <span>3. Lab Tests</span>
+                <span>3. Lab Test Catalog</span>
               </button>
 
               <button
@@ -2352,16 +2368,24 @@ export default function ClinicSettingsView({
           )}
 
           {/* ========================================================= */}
-          {/* SUBTAB 3: LAB TESTS & FEES CATALOGUE */}
+          {/* SUBTAB 3: LAB TEST CATALOG */}
           {/* ========================================================= */}
           {priceSubTab === 'labs' && (
             <div className="space-y-4">
+              <div className="rounded-[10px] border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-slate-800 px-3 py-2.5">
+                <h4 className="text-xs font-bold text-foreground">Available lab tests ({labCatalog.length})</h4>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  This catalog lists tests available to order. Completed patient tests and their results are in Laboratory → Completed Tests.
+                  Use Laboratory → Test Catalog to edit result parameters.
+                </p>
+              </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#f4f5fb] dark:bg-[#0b0e1f] p-3.5 rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262]">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#4a5072] dark:text-[#b4bad6]" />
                   <input
                     type="text"
-                    placeholder="Search laboratory diagnostic tests..."
+                    aria-label="Search available lab tests"
+                    placeholder="Search test, category, or result parameter..."
                     value={labSearchQuery}
                     onChange={(e) => setLabSearchQuery(e.target.value)}
                     className="w-full pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#151a33] border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]"
@@ -2394,24 +2418,46 @@ export default function ClinicSettingsView({
                 </form>
               </div>
 
-              <div className="overflow-x-auto rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262]">
+              <div className="overflow-x-auto rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262] bg-white dark:bg-slate-800">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#f4f5fb] dark:bg-[#0b0e1f] border-b border-[#d9dcee] dark:border-[#2c3262] text-[#4a5072] dark:text-[#b4bad6] font-mono">
                     <tr>
-                      <th className="p-3">Investigation Name</th>
+                      <th className="p-3">Lab Test</th>
+                      <th className="p-3">Category & Result Parameters</th>
                       <th className="p-3 text-right">Standard Cash Fee</th>
                       <th className="p-3">Insurance Tariffs Summary</th>
                       <th className="p-3 text-center">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#d9dcee] dark:divide-[#2c3262] bg-white dark:bg-[#151a33]">
-                    {customLabsList
-                      .filter(l => l.name.toLowerCase().includes(labSearchQuery.toLowerCase()))
+                  <tbody className="divide-y divide-[#d9dcee] dark:divide-[#2c3262] bg-white dark:bg-slate-800">
+                    {filteredLabCatalog.length > 0 ? filteredLabCatalog
                       .map((lab) => (
                         <tr key={lab.name} className="hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] transition-colors">
-                          <td className="p-3 font-bold text-[#1a1d33] dark:text-white flex items-center gap-2">
-                            <TestTube className="w-3.5 h-3.5 text-[#5b3fd0] dark:text-[#c4b5fd] shrink-0" />
-                            <span>{lab.name}</span>
+                          <td className="p-3">
+                            <div className="flex items-center gap-2 font-bold text-[#1a1d33] dark:text-white">
+                              <TestTube className="w-3.5 h-3.5 text-[#5b3fd0] dark:text-[#c4b5fd] shrink-0" />
+                              <span>{lab.name}</span>
+                            </div>
+                            <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[9px] font-mono uppercase ${
+                              lab.isDefault
+                                ? 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                : 'bg-purple-100 dark:bg-purple-900/70 text-purple-700 dark:text-purple-300'
+                            }`}>
+                              {lab.isDefault ? 'Standard' : 'Custom'}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <span className="text-[10px] font-semibold text-muted-foreground">{lab.category}</span>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {lab.parameters.map((parameter, index) => (
+                                <span
+                                  key={`${lab.name}-${parameter.name}-${index}`}
+                                  className="rounded border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                                >
+                                  {parameter.name}: {parameter.range}{parameter.unit ? ` ${parameter.unit}` : ''}
+                                </span>
+                              ))}
+                            </div>
                           </td>
                           <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                             {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency} {lab.price.toLocaleString()}
@@ -2451,22 +2497,32 @@ export default function ClinicSettingsView({
                               <button
                                 type="button"
                                 onClick={() => handleOpenLabTariff(lab)}
+                                aria-label={`Edit tariffs for ${lab.name}`}
                                 className="px-2.5 py-1 bg-[#ede9fe] hover:bg-[#ddd6fe] dark:bg-[#2a1f5c] dark:hover:bg-[#3a2a7a] text-[#5b3fd0] dark:text-[#c4b5fd] font-bold text-[11px] rounded-[8px] border border-[#d9dcee] dark:border-[#3a4180] cursor-pointer flex items-center gap-1"
                               >
                                 <Edit className="w-3 h-3" />
                                 <span>Edit Tariffs</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveLabTest(lab.name)}
-                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-[8px] cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {!lab.isDefault && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveLabTest(lab.name)}
+                                  aria-label={`Remove custom lab test ${lab.name}`}
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-[8px] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
-                      ))}
+                      )) : (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                            No catalog tests match “{labSearchQuery}”.
+                          </td>
+                        </tr>
+                      )}
                   </tbody>
                 </table>
               </div>

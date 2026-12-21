@@ -355,6 +355,7 @@ export interface Prescription {
 export interface Consultation {
   id: string;
   patientId: string;
+  encounterId?: string;
   vitalsId?: string;
   symptoms: string;
   historyOfPresentingComplaint?: string;
@@ -370,6 +371,10 @@ export interface Consultation {
   visitType?: 'Consultation' | 'Review' | 'Follow-up';
   sickOffDays?: number;
   department?: string;
+  amendsConsultationId?: string;
+  amendmentReason?: string;
+  amendedAt?: string;
+  amendedBy?: string;
 }
 
 export interface InventoryItem {
@@ -554,6 +559,7 @@ export interface ConsultationDraft {
   symptoms: string;
   historyOfPresentingComplaint?: string;
   diagnosis: string;
+  diagnosisNotes?: string;
   notes: string;
   prescribedDrugs: PrescriptionItem[];
   diagnosisStatus?: 'Provisional' | 'Confirmed' | 'Ruled out';
