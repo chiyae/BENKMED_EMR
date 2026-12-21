@@ -172,6 +172,7 @@ export interface ClinicSettings {
   paymentMethods?: PaymentMethodConfig[];
   defaultConsultationFee?: number;
   defaultRegistrationFee?: number;
+  defaultArtAccessFee?: number;
   customConsultationServices?: ClinicalServiceItem[];
   customProcedures?: ClinicalServiceItem[];
   customLabTests?: LabCatalogItem[];

@@ -133,7 +133,7 @@ export function createClinicRouter(): Router {
           safeBody[key] = req.body[key];
         }
       }
-      for (const feeKey of ['defaultConsultationFee', 'defaultRegistrationFee'] as const) {
+      for (const feeKey of ['defaultConsultationFee', 'defaultRegistrationFee', 'defaultArtAccessFee'] as const) {
         if (safeBody[feeKey] !== undefined && safeBody[feeKey] !== null) {
           const n = Number(safeBody[feeKey]);
           if (Number.isFinite(n) && n >= 0) {

@@ -53,6 +53,8 @@ import {
   calculateCopayAndClaim 
 } from './utils/tariffEngine';
 import { resolveLabTestParameters } from './utils/labCatalog';
+import { findFamilyPlanningInventoryItem } from './utils/fpInventory';
+import { getArtAccessFee } from './utils/artBilling';
 import { canUserAccessModule, getUserAllowedModules } from './utils/accessControl';
 
 
@@ -599,6 +601,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
 
   // Current Logged-In Staff User state (verified via server session on bootstrap)
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
+  const [isSyncingFromPostgres, setIsSyncingFromPostgres] = useState(false);
 
   const [logoutNotice, setLogoutNotice] = useState<string>('');
   const [idleTimeoutMs, setIdleTimeoutMs] = useState<number>(15 * 60 * 1000);
@@ -731,6 +734,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }
     markActivity();
     setLogoutNotice('');
+    setIsSyncingFromPostgres(true);
     setCurrentUser(safeUser);
     const allowed = getUserAllowedModules(safeUser);
     setCurrentRole(allowed.includes(user.role) ? user.role : allowed[0] || user.role);
@@ -1076,6 +1080,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
 
   // --- Initial PostgreSQL Database Sync (Authenticated & RLS-Scoped) ---
   const syncFromPostgres = useCallback(async () => {
+    setIsSyncingFromPostgres(true);
     try {
       const res = await apiFetch('/api/sync-all');
       if (!res.ok) {
@@ -1095,6 +1100,10 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           defaultRegistrationFee:
             data.clinicSettings.defaultRegistrationFee !== null && data.clinicSettings.defaultRegistrationFee !== undefined
               ? Number(data.clinicSettings.defaultRegistrationFee)
+              : undefined,
+          defaultArtAccessFee:
+            data.clinicSettings.defaultArtAccessFee !== null && data.clinicSettings.defaultArtAccessFee !== undefined
+              ? Number(data.clinicSettings.defaultArtAccessFee)
               : undefined,
           isConfigured: true,
         };
@@ -1227,6 +1236,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     } catch (e) {
       console.warn('Could not sync initial state from PostgreSQL:', e);
       toast.warning('Unable to reach database server. Working with local session state.');
+    } finally {
+      setIsSyncingFromPostgres(false);
     }
   }, []);
 
@@ -1265,16 +1276,16 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         if (sessRes.ok) {
           const sessData = await sessRes.json();
           if (sessData.success && sessData.user) {
+            setIsSyncingFromPostgres(true);
             setCurrentUser(sessData.user);
             setCurrentRole(sessData.user.role);
             if (sessData.idleTimeoutMs) setIdleTimeoutMs(sessData.idleTimeoutMs);
-            await syncFromPostgres();
           }
         }
       } catch {}
     };
     bootstrapApp();
-  }, [syncFromPostgres]);
+  }, []);
 
   // Sync full RLS-scoped data whenever a user signs in
   useEffect(() => {
@@ -1794,7 +1805,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         phone: newClient.phone || '',
         address: newClient.address || '',
         registeredAt: newClient.enrolledDate || new Date().toISOString(),
-        status: 'waiting_billing',
+        status: 'waiting_pharmacy',
         dob: newClient.dateOfBirth,
         nextOfKinName: newClient.nextOfKinName,
         nextOfKinPhone: newClient.nextOfKinPhone,
@@ -1806,45 +1817,12 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         body: JSON.stringify(newPat)
       }, 'save ART patient');
     } else {
-      const updatedPat = { ...existingPatient, status: 'waiting_billing' as const };
+      const updatedPat = { ...existingPatient, status: 'waiting_pharmacy' as const };
       setPatients(prev => prev.map(p => p.id === existingPatient.id ? updatedPat : p));
       trackedSync('/api/entity/patients', {
         method: 'POST',
         body: JSON.stringify(updatedPat)
       }, 'update ART patient status');
-    }
-
-    // Automatically generate an invoice for ART Enrollment & Registration (only if a fee is configured)
-    const regFee = clinicSettings.defaultRegistrationFee !== undefined ? clinicSettings.defaultRegistrationFee : 0;
-    if (regFee > 0) {
-      const invoiceId = `INV-ART-${nowMs.toString().slice(-4)}`;
-      const artRegInvoice: Invoice = {
-        id: invoiceId,
-        patientId: existingPatient ? existingPatient.id : patId,
-        patientName: newClient.patientName,
-        department: 'art',
-        items: [
-          {
-            id: `ITEM-ART-${nowMs}`,
-            description: `ART Clinic Enrollment & Antiretroviral Initiation (${newClient.regimenCode || 'Regimen Initiation'})`,
-            type: 'consultation',
-            price: regFee,
-            qty: 1,
-            basePrice: regFee
-          }
-        ],
-        totalAmount: regFee,
-        paidAmount: 0,
-        status: 'unpaid',
-        createdAt: new Date().toISOString(),
-        insuranceProviderId: 'INS-CASH',
-        claimStatus: 'not_applicable'
-      };
-      setInvoices(prev => [artRegInvoice, ...prev]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(artRegInvoice)
-      }, 'save ART enrollment invoice');
     }
 
     // Automatically create starter ART Prescription for the pharmacy
@@ -1886,7 +1864,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       prescribedAt: new Date().toISOString(),
       status: 'pending',
       prescribedBy: 'Nurse Emily (ART Clinic)',
-      price: regFee,
+      price: 0,
       instructions: 'Take 1 tablet every evening at bedtime. Ensure uninterrupted adherence and report any adverse drug reactions.'
     };
     setPrescriptions(prev => [artPrescription, ...prev]);
@@ -1908,8 +1886,13 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const nextNum = artVisits.length + 1;
     const nowMs = Date.now();
     const timestamp = newVisit.visitDate || new Date().toISOString();
+    const fee = getArtAccessFee(clinicSettings, newVisit.paymentStatus);
     const visit: ArtVisit = {
       ...newVisit,
+      consultationFee: fee,
+      dispensingFee: 0,
+      feeCharged: fee,
+      billingAmount: fee,
       id: `ART-V-${String(nextNum).padStart(3, '0')}`
     };
     setArtVisits(prev => [visit, ...prev]);
@@ -1951,15 +1934,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const isPaid = newVisit.paymentStatus === 'paid';
     const isExempted = newVisit.paymentStatus === 'exempted';
     const isInsurance = newVisit.paymentStatus === 'insurance';
-    const defaultRevisitFee = clinicSettings.defaultConsultationFee !== undefined ? clinicSettings.defaultConsultationFee : 1500;
-    const consultNum = isExempted ? 0 : Math.max(0, newVisit.consultationFee ?? 0);
-    const dispNum = isExempted ? 0 : Math.max(0, newVisit.dispensingFee ?? 0);
-    const hasFeeBreakdown = newVisit.consultationFee !== undefined || newVisit.dispensingFee !== undefined;
-    const fee = isExempted
-      ? 0
-      : hasFeeBreakdown
-      ? (consultNum + dispNum)
-      : (newVisit.billingAmount ?? newVisit.feeCharged ?? defaultRevisitFee);
+    const isSettled = isPaid || isExempted || fee === 0;
 
     if (!existingPatient) {
       const newPat: Patient = {
@@ -1970,7 +1945,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         phone: '',
         address: '',
         registeredAt: timestamp,
-        status: isPaid ? 'waiting_pharmacy' : 'waiting_billing',
+        status: isSettled ? 'waiting_pharmacy' : 'waiting_billing',
         insuranceProviderId: isInsurance ? 'INS-001' : 'INS-CASH'
       };
       setPatients(prev => [...prev, newPat]);
@@ -1979,7 +1954,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         body: JSON.stringify(newPat)
       }, 'save ART visit patient');
     } else {
-      const nextStatus = isPaid ? ('waiting_pharmacy' as const) : ('waiting_billing' as const);
+      const nextStatus = isSettled ? ('waiting_pharmacy' as const) : ('waiting_billing' as const);
       const updatedPat = { ...existingPatient, status: nextStatus };
       setPatients(prev => prev.map(p => p.id === existingPatient.id ? updatedPat : p));
       trackedSync('/api/entity/patients', {
@@ -1988,73 +1963,39 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }, 'update ART patient queue');
     }
 
-    // Automatically generate an invoice for the ART Visit
     const invoiceId = `INV-ART-${nowMs.toString().slice(-4)}`;
-    const invoiceItems: Invoice['items'] = hasFeeBreakdown
-      ? [
-          ...(consultNum > 0
-            ? [{
-                id: `ITEM-ART-C-${nowMs}`,
-                description: `ART Clinic Consultation (${newVisit.visitTypeLabel || newVisit.visitType || 'Refill'})`,
-                type: 'consultation' as const,
-                price: consultNum,
-                qty: 1,
-                basePrice: consultNum
-              }]
-            : []),
-          ...(dispNum > 0
-            ? [{
-                id: `ITEM-ART-D-${nowMs}`,
-                description: `ART Refill & Dispensing (${newVisit.regimenCode || 'ARV'} · ${newVisit.tabletsSupplied || 30} Tabs)`,
-                type: 'pharmacy' as const,
-                price: dispNum,
-                qty: 1,
-                basePrice: dispNum
-              }]
-            : []),
-          ...(consultNum === 0 && dispNum === 0
-            ? [{
-                id: `ITEM-ART-${nowMs}`,
-                description: `ART Clinic Refill (${newVisit.regimenCode || 'Refill'} · ${newVisit.tabletsSupplied || 30} Tabs)`,
-                type: 'pharmacy' as const,
-                price: 0,
-                qty: 1,
-                basePrice: 0
-              }]
-            : [])
-        ]
-      : [
+    if (fee > 0) {
+      const artInvoice: Invoice = {
+        id: invoiceId,
+        patientId: existingPatient ? existingPatient.id : patId,
+        patientName: newVisit.patientName,
+        department: 'art',
+        items: [
           {
-            id: `ITEM-ART-${nowMs}`,
-            description: `ART Clinic Refill & Viral Monitoring (${newVisit.regimenCode || 'Refill'} - ${newVisit.tabletsSupplied || 90} Tabs)`,
-            type: 'pharmacy',
+            id: `ITEM-ART-ACCESS-${nowMs}`,
+            description: 'ART Access Fee',
+            type: 'consultation',
             price: fee,
             qty: 1,
             basePrice: fee
           }
-        ];
+        ],
+        totalAmount: fee,
+        paidAmount: isPaid ? fee : 0,
+        status: isPaid ? 'paid' : 'unpaid',
+        createdAt: timestamp,
+        paidAt: isPaid ? timestamp : undefined,
+        paymentMethod: newVisit.paymentMethod || 'Cash',
+        insuranceProviderId: isInsurance ? 'INS-001' : 'INS-CASH',
+        claimStatus: isInsurance ? 'pending' : 'not_applicable'
+      };
 
-    const artInvoice: Invoice = {
-      id: invoiceId,
-      patientId: existingPatient ? existingPatient.id : patId,
-      patientName: newVisit.patientName,
-      department: 'art',
-      items: invoiceItems,
-      totalAmount: fee,
-      paidAmount: isPaid ? fee : 0,
-      status: isPaid || isExempted ? 'paid' : 'unpaid',
-      createdAt: timestamp,
-      paidAt: isPaid ? timestamp : undefined,
-      paymentMethod: newVisit.paymentMethod || 'Cash',
-      insuranceProviderId: isInsurance ? 'INS-001' : 'INS-CASH',
-      claimStatus: isInsurance ? 'pending' : 'not_applicable'
-    };
-
-    setInvoices(prev => [artInvoice, ...prev]);
-    trackedSync('/api/entity/invoices', {
-      method: 'POST',
-      body: JSON.stringify(artInvoice)
-    }, 'save ART visit invoice');
+      setInvoices(prev => [artInvoice, ...prev]);
+      trackedSync('/api/entity/invoices', {
+        method: 'POST',
+        body: JSON.stringify(artInvoice)
+      }, 'save ART access fee invoice');
+    }
 
     // Create the ART Prescription for Pharmacy Dispensation
     const artRxId = `RX-ART-${nowMs.toString().slice(-4)}`;
@@ -2136,7 +2077,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       prescribedAt: timestamp,
       status: 'pending',
       prescribedBy: newVisit.recordedBy || 'Nurse Emily (ART Clinic)',
-      price: fee,
+      price: 0,
       instructions: `Adherence: ${newVisit.adherencePercent || 98}%. Refill for ${tabs} tablets. Take once daily at bedtime.`
     };
     setPrescriptions(prev => [artPrescription, ...prev]);
@@ -2150,9 +2091,9 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       const trx: FinancialTransaction = {
         id: `T-ART-${nowMs}`,
         type: 'income',
-        category: 'pharmacy',
+        category: 'consultation',
         amount: fee,
-        description: `ART Refill Visit Fee - ${newVisit.patientName} (${newVisit.regimenCode || 'ART Refill'}) via ${newVisit.paymentMethod || 'Cash'}`,
+        description: `ART Access Fee - ${newVisit.patientName} via ${newVisit.paymentMethod || 'Cash'}`,
         date: timestamp.slice(0, 10),
         paymentMethod: newVisit.paymentMethod || 'Cash',
         referenceId: invoiceId
@@ -2168,6 +2109,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   const handleAddFpClient = (newClient: Omit<FamilyPlanningClient, 'id'>) => {
     const nextNum = fpClients.length + 1;
     const nowMs = Date.now();
+    const isRemovalReg = newClient.larcAction === 'Removal (RV)' || (newClient.currentMethod || '').toLowerCase().includes('removed');
+    const enrollmentPatientStatus: Patient['status'] = isRemovalReg ? 'waiting_fp' : 'waiting_pharmacy';
     const client: FamilyPlanningClient = {
       ...newClient,
       id: `FP-C-${String(nextNum).padStart(3, '0')}`
@@ -2191,7 +2134,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         phone: newClient.phone || '',
         address: newClient.address || '',
         registeredAt: newClient.enrolledDate || new Date().toISOString(),
-        status: 'waiting_billing',
+        status: enrollmentPatientStatus,
         insuranceProviderId: 'INS-CASH'
       };
       setPatients(prev => [...prev, newPat]);
@@ -2200,7 +2143,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         body: JSON.stringify(newPat)
       }, 'save FP patient');
     } else {
-      const updatedPat = { ...existingPatient, status: 'waiting_billing' as const };
+      const updatedPat = { ...existingPatient, status: enrollmentPatientStatus };
       setPatients(prev => prev.map(p => p.id === existingPatient.id ? updatedPat : p));
       trackedSync('/api/entity/patients', {
         method: 'POST',
@@ -2208,52 +2151,13 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }, 'update FP patient status');
     }
 
-    // Automatically generate an invoice for Family Planning Enrollment & Consultation
-    const invoiceId = `INV-FP-${nowMs.toString().slice(-4)}`;
-    const fpRegFee = 1000;
-    const fpRegInvoice: Invoice = {
-      id: invoiceId,
-      patientId: existingPatient ? existingPatient.id : patId,
-      patientName: newClient.patientName,
-      department: 'fp',
-      items: [
-        {
-          id: `ITEM-FP-${nowMs}`,
-          description: `Family Planning Enrollment & Reproductive Health Consultation (${newClient.currentMethod})`,
-          type: 'consultation',
-          price: fpRegFee,
-          qty: 1,
-          basePrice: fpRegFee
-        }
-      ],
-      totalAmount: fpRegFee,
-      paidAmount: 0,
-      status: 'unpaid',
-      createdAt: new Date().toISOString(),
-      insuranceProviderId: 'INS-CASH',
-      claimStatus: 'not_applicable'
-    };
-    setInvoices(prev => [fpRegInvoice, ...prev]);
-    trackedSync('/api/entity/invoices', {
-      method: 'POST',
-      body: JSON.stringify(fpRegInvoice)
-    }, 'save FP enrollment invoice');
-
     // Automatically create FP Prescription for pharmacy dispensing (if not a removal)
-    const isRemovalReg = newClient.larcAction === 'Removal (RV)' || (newClient.currentMethod || '').toLowerCase().includes('removed');
     if (!isRemovalReg) {
       const fpRxId = `RX-FP-${nowMs.toString().slice(-4)}`;
       const mLower = (newClient.currentMethod || '').toLowerCase();
 
       // Look up matching Contraceptive item in inventory
-      const matchedContra = inventory.find(i => 
-        i.category === 'Contraceptive' && (
-          i.id === newClient.currentMethod ||
-          i.name.toLowerCase() === (newClient.currentMethod || '').toLowerCase() ||
-          (newClient.currentMethod || '').toLowerCase().includes(i.name.toLowerCase()) ||
-          i.name.toLowerCase().includes((newClient.currentMethod || '').toLowerCase())
-        )
-      );
+      const matchedContra = findFamilyPlanningInventoryItem(newClient.currentMethod, inventory);
 
       let fpDrugId = matchedContra ? matchedContra.id : 'M-FP-001';
       let fpDrugName = matchedContra ? matchedContra.name : 'Sayana Press (Subcutaneous DMPA 104mg Uniject)';
@@ -2363,6 +2267,11 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         fpQty = 60;
       }
 
+      if (matchedContra) {
+        fpDrugId = matchedContra.id;
+        fpDrugName = matchedContra.name;
+      }
+
       const fpPrescription: Prescription = {
         id: fpRxId,
         patientId: existingPatient ? existingPatient.id : patId,
@@ -2383,7 +2292,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         prescribedAt: new Date().toISOString(),
         status: 'pending',
         prescribedBy: 'Nurse Grace (Family Planning)',
-        price: fpRegFee,
+        price: 0,
         instructions: `Family Planning enrollment. Method: ${newClient.currentMethod}. Client advised on proper use and follow-up schedule.`
       };
       setPrescriptions(prev => [fpPrescription, ...prev]);
@@ -2417,6 +2326,11 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }, 'save FP visit');
 
     const isRemovalVisit = newVisit.larcAction === 'Removal (RV)' || newVisit.visitType === 'removal';
+    const patientStatus: Patient['status'] = isRemovalVisit
+      ? 'waiting_fp'
+      : newVisit.paymentStatus === 'paid' || newVisit.paymentStatus === 'exempted'
+      ? 'waiting_pharmacy'
+      : 'waiting_billing';
 
     // Update client current method & next appointment
     const existingFpClient = fpClients.find(c => c.id === newVisit.fpClientId);
@@ -2449,7 +2363,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         phone: '',
         address: '',
         registeredAt: timestamp,
-        status: 'waiting_billing',
+        status: patientStatus,
         insuranceProviderId: 'INS-CASH'
       };
       setPatients(prev => [...prev, newPat]);
@@ -2458,7 +2372,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         body: JSON.stringify(newPat)
       }, 'save FP visit patient');
     } else {
-      const updatedPat = { ...existingPatient, status: 'waiting_billing' as const };
+      const updatedPat = { ...existingPatient, status: patientStatus };
       setPatients(prev => prev.map(p => p.id === existingPatient.id ? updatedPat : p));
       trackedSync('/api/entity/patients', {
         method: 'POST',
@@ -2651,6 +2565,12 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         fpDuration = 'Supply duration';
       }
 
+      const matchedContra = findFamilyPlanningInventoryItem(newVisit.methodGiven, inventory);
+      if (matchedContra) {
+        fpDrugId = matchedContra.id;
+        fpDrugName = matchedContra.name;
+      }
+
       const fpPrescription: Prescription = {
         id: fpRxId,
         patientId: existingPatient ? existingPatient.id : patId,
@@ -2793,46 +2713,6 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }, 'save encounter');
     }
 
-    // Only create a registration invoice if the clinic has configured a non-zero fee
-    const provider = insuranceProviders.find(p => p.id === newPatient.insuranceProviderId);
-    const baseRegFee = clinicSettings.defaultRegistrationFee !== undefined ? clinicSettings.defaultRegistrationFee : 0;
-    const finalRegFee = baseRegFee > 0 ? resolveItemTariffPrice(baseRegFee, 'REG-FEE', provider).price : 0;
-
-    if (finalRegFee > 0) {
-      const split = calculateCopayAndClaim(finalRegFee, provider);
-      const invoiceId = `INV-${Date.now().toString().slice(-6)}`;
-      const initialInvoiceItem: InvoiceItem = {
-        id: `ITEM-${Date.now()}`,
-        description: `OPD Registration & Vitals Record Fee${provider && provider.type !== 'cash' ? ` (${provider.code})` : ''}`,
-        type: 'registration',
-        price: finalRegFee,
-        qty: 1
-      };
-      const registrationInvoice: Invoice = {
-        id: invoiceId,
-        patientId: nextId,
-        patientName: newPatient.name,
-        department: destinationQueue === 'art' ? 'art' : destinationQueue === 'family_planning' ? 'fp' : 'opd',
-        items: [initialInvoiceItem],
-        totalAmount: finalRegFee,
-        paidAmount: 0,
-        status: 'unpaid',
-        createdAt: timestamp,
-        insuranceProviderId: newPatient.insuranceProviderId,
-        insuranceProviderName: provider?.name,
-        insurancePolicyNumber: newPatient.insurancePolicyNumber,
-        insuranceClaimAmount: split.claimAmount,
-        patientCopayAmount: split.copayAmount,
-        claimStatus: split.isCovered ? 'pending' : 'not_applicable',
-        isPreAuthorized: !!newPatient.insurancePolicyNumber
-      };
-      setInvoices(prev => [...prev, registrationInvoice]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(registrationInvoice)
-      }, 'save registration invoice');
-    }
-
     return registered;
   };
 
@@ -2885,46 +2765,6 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       method: 'POST',
       body: JSON.stringify(encounter)
     }, 'save returning encounter');
-
-    // Only create a registration invoice if the clinic has configured a non-zero fee
-    const provider = insuranceProviders.find(p => p.id === patient.insuranceProviderId);
-    const baseRegFee = clinicSettings.defaultRegistrationFee !== undefined ? clinicSettings.defaultRegistrationFee : 0;
-    const finalRegFee = baseRegFee > 0 ? resolveItemTariffPrice(baseRegFee, 'REG-FEE', provider).price : 0;
-
-    if (finalRegFee > 0) {
-      const split = calculateCopayAndClaim(finalRegFee, provider);
-      const invoiceId = `INV-${Date.now().toString().slice(-6)}`;
-      const initialInvoiceItem: InvoiceItem = {
-        id: `ITEM-${Date.now()}`,
-        description: `OPD Registration & Vitals Record Fee (Repeat Visit)${provider && provider.type !== 'cash' ? ` (${provider.code})` : ''}`,
-        type: 'registration',
-        price: finalRegFee,
-        qty: 1
-      };
-      const registrationInvoice: Invoice = {
-        id: invoiceId,
-        patientId: patientId,
-        patientName: patient.name,
-        department: destinationQueue === 'art' ? 'art' : destinationQueue === 'family_planning' ? 'fp' : 'opd',
-        items: [initialInvoiceItem],
-        totalAmount: finalRegFee,
-        paidAmount: 0,
-        status: 'unpaid',
-        createdAt: timestamp,
-        insuranceProviderId: patient.insuranceProviderId,
-        insuranceProviderName: provider?.name,
-        insurancePolicyNumber: patient.insurancePolicyNumber,
-        insuranceClaimAmount: split.claimAmount,
-        patientCopayAmount: split.copayAmount,
-        claimStatus: split.isCovered ? 'pending' : 'not_applicable',
-        isPreAuthorized: !!patient.insurancePolicyNumber
-      };
-      setInvoices(prev => [...prev, registrationInvoice]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(registrationInvoice)
-      }, 'save repeat visit invoice');
-    }
 
     return updatedPatient;
   };
@@ -4518,6 +4358,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 onAddArtVisit={handleAddArtVisit}
                 fpClients={fpClients}
                 fpVisits={fpVisits}
+                isLoadingData={isSyncingFromPostgres}
                 onAddFpClient={handleAddFpClient}
                 onUpdateFpClient={handleUpdateFpClient}
                 onAddFpVisit={handleAddFpVisit}
