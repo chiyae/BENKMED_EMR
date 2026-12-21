@@ -1,7 +1,10 @@
 import crypto from 'crypto';
 import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { ensureStaffModulesColumn } from '../db/ensureSchema.ts';
 import { auditLogsTable, authSessionsTable, loginRateLimitsTable, staffUsersTable } from '../db/schema.ts';
+import { getDefaultModulesForRole, sanitizeAllowedModules } from '../utils/accessControl';
+import type { UserRole } from '../types';
 
 export const IDLE_TIMEOUT_MS = process.env.IDLE_TIMEOUT_MS
   ? parseInt(process.env.IDLE_TIMEOUT_MS, 10)
@@ -410,6 +413,7 @@ export async function validateDbSession(
   rawToken: string,
   options: { slideIdle?: boolean } = { slideIdle: true }
 ): Promise<{ valid: true; session: ValidatedSession } | { valid: false; reason: string }> {
+  await ensureStaffModulesColumn();
   const sessionId = hashSessionToken(rawToken);
   const rows = await db
     .select()
@@ -506,7 +510,7 @@ export async function revokeAllUserSessions(userId: string, reason = 'password_c
 // ======================================================
 type AccessAction = 'read' | 'write' | 'delete';
 
-const ALL_ROLES = ['admin', 'doctor', 'nurse', 'lab_tech', 'pharmacist', 'billing'];
+const ALL_ROLES = ['admin', 'doctor', 'nurse', 'lab_tech', 'pharmacist', 'billing', 'stock_manager'];
 const CLINICAL_ROLES = ['admin', 'doctor', 'nurse', 'lab_tech', 'pharmacist'];
 
 const ENTITY_ACL: Record<string, { read: string[]; write: string[]; delete: string[] }> = {
@@ -516,17 +520,17 @@ const ENTITY_ACL: Record<string, { read: string[]; write: string[]; delete: stri
   consultations: { read: CLINICAL_ROLES, write: ['admin', 'doctor'], delete: ['admin'] },
   lab_tests: { read: CLINICAL_ROLES, write: ['admin', 'doctor', 'lab_tech', 'nurse'], delete: ['admin'] },
   prescriptions: { read: ALL_ROLES, write: ['admin', 'doctor', 'pharmacist', 'nurse', 'billing'], delete: ['admin'] },
-  inventory_items: { read: ALL_ROLES, write: ['admin', 'pharmacist', 'lab_tech', 'doctor', 'nurse'], delete: ['admin'] },
-  inventory_transfers: { read: ALL_ROLES, write: ['admin', 'pharmacist'], delete: ['admin'] },
+  inventory_items: { read: ALL_ROLES, write: ['admin', 'stock_manager', 'pharmacist', 'lab_tech', 'doctor', 'nurse'], delete: ['admin'] },
+  inventory_transfers: { read: ALL_ROLES, write: ['admin', 'stock_manager', 'pharmacist'], delete: ['admin'] },
   invoices: { read: ALL_ROLES, write: ALL_ROLES, delete: ['admin'] },
   cashier_shifts: { read: ['admin', 'billing'], write: ['admin', 'billing'], delete: ['admin'] },
-  financial_transactions: { read: ['admin', 'billing'], write: ['admin', 'billing', 'pharmacist', 'nurse'], delete: ['admin'] },
-  staff_members: { read: ['admin', 'billing'], write: ['admin', 'billing'], delete: ['admin'] },
+  financial_transactions: { read: ['admin', 'billing'], write: ['admin', 'billing', 'pharmacist', 'nurse', 'stock_manager'], delete: ['admin'] },
+  staff_members: { read: ['admin'], write: ['admin'], delete: ['admin'] },
   recurring_expenses: { read: ['admin', 'billing'], write: ['admin', 'billing'], delete: ['admin', 'billing'] },
-  vendors: { read: ['admin', 'pharmacist', 'billing'], write: ['admin', 'pharmacist'], delete: ['admin'] },
-  vendor_quotes: { read: ['admin', 'pharmacist', 'billing'], write: ['admin', 'pharmacist'], delete: ['admin', 'pharmacist'] },
-  local_purchase_orders: { read: ['admin', 'pharmacist', 'billing'], write: ['admin', 'pharmacist', 'billing'], delete: ['admin'] },
-  stocktake_records: { read: ['admin', 'pharmacist'], write: ['admin', 'pharmacist'], delete: ['admin'] },
+  vendors: { read: ['admin', 'stock_manager', 'pharmacist', 'billing'], write: ['admin', 'stock_manager', 'pharmacist'], delete: ['admin'] },
+  vendor_quotes: { read: ['admin', 'stock_manager', 'pharmacist', 'billing'], write: ['admin', 'stock_manager', 'pharmacist'], delete: ['admin', 'stock_manager', 'pharmacist'] },
+  local_purchase_orders: { read: ['admin', 'stock_manager', 'pharmacist', 'billing'], write: ['admin', 'stock_manager', 'pharmacist', 'billing'], delete: ['admin'] },
+  stocktake_records: { read: ['admin', 'stock_manager', 'pharmacist'], write: ['admin', 'stock_manager', 'pharmacist'], delete: ['admin'] },
   art_clients: { read: CLINICAL_ROLES, write: ['admin', 'doctor', 'nurse', 'pharmacist'], delete: ['admin'] },
   art_visits: { read: CLINICAL_ROLES, write: ['admin', 'doctor', 'nurse', 'pharmacist'], delete: ['admin'] },
   fp_clients: { read: ['admin', 'doctor', 'nurse', 'pharmacist'], write: ['admin', 'doctor', 'nurse', 'pharmacist'], delete: ['admin'] },
@@ -540,6 +544,34 @@ export function canAccessEntity(role: string, entityName: string, action: Access
   const rule = ENTITY_ACL[entityName];
   if (!rule) return false;
   return rule[action].includes(role);
+}
+
+export function getEffectiveRolesForUser(user: { role?: string; allowedModules?: unknown } | null | undefined): string[] {
+  if (!user || !user.role) return [];
+  const role = ALL_ROLES.find((candidate) => candidate === user.role);
+  if (!role) return [];
+  if (role === 'admin') return [...ALL_ROLES];
+  return sanitizeAllowedModules(user.allowedModules) || getDefaultModulesForRole(role as UserRole);
+}
+
+export function resolveAuthorizedRole(
+  user: { role?: string; allowedModules?: unknown } | null | undefined,
+  entityName: string,
+  action: AccessAction
+): string | null {
+  const rule = ENTITY_ACL[entityName];
+  if (!rule || !user) return null;
+  const effectiveRoles = getEffectiveRolesForUser(user);
+  for (const r of effectiveRoles) {
+    // Do not escalate staff_users writes via allowedModules
+    if (entityName === 'staff_users' && action !== 'read' && user.role !== 'admin') {
+      continue;
+    }
+    if (rule[action].includes(r)) {
+      return r;
+    }
+  }
+  return null;
 }
 
 // ======================================================

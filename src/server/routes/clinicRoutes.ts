@@ -3,12 +3,14 @@ import { desc, eq, getTableColumns, gte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import * as schema from '../../db/schema.ts';
 import { withRlsContext } from '../../db/rls.ts';
+import { ensureStaffModulesColumn } from '../../db/ensureSchema.ts';
 import { verifyPassword } from '../../lib/auth.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import {
-  canAccessEntity,
   extractBearerToken,
   extractSessionCookieToken,
+  getEffectiveRolesForUser,
+  resolveAuthorizedRole,
   sanitizeUser,
   validateDbSession,
   writeAuditLog,
@@ -167,6 +169,104 @@ export function createClinicRouter(): Router {
     }
   });
 
+  // Update Lab Test Catalog only (accessible to lab_tech and admin roles)
+  router.post('/api/lab-catalog', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const effectiveRoles = getEffectiveRolesForUser(req.authUser);
+      if (!effectiveRoles.includes('admin') && !effectiveRoles.includes('lab_tech')) {
+        return res.status(403).json({ error: 'Only laboratory staff or administrators can update the lab test catalog.' });
+      }
+      const rawList = req.body?.customLabTests;
+      if (!Array.isArray(rawList) || rawList.length > 500) {
+        return res.status(400).json({ error: 'Invalid lab catalog payload.' });
+      }
+
+      const seen = new Set<string>();
+      const sanitized: Array<{
+        name: string;
+        price: number;
+        category?: string;
+        parameters?: Array<{ name: string; range: string; unit: string }>;
+        customTariffs?: Record<string, number>;
+      }> = [];
+
+      for (const item of rawList) {
+        const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 140) : '';
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const rawPrice = Number(item?.price);
+        const price = Number.isFinite(rawPrice) && rawPrice >= 0 ? Math.round(rawPrice * 100) / 100 : 0;
+
+        const entry: (typeof sanitized)[number] = { name, price };
+
+        if (typeof item?.category === 'string' && item.category.trim()) {
+          entry.category = item.category.trim().slice(0, 80);
+        }
+
+        if (Array.isArray(item?.parameters)) {
+          const validParams = item.parameters
+            .slice(0, 40)
+            .map((p: any) => ({
+              name: typeof p?.name === 'string' ? p.name.trim().slice(0, 100) : '',
+              range: typeof p?.range === 'string' ? p.range.trim().slice(0, 80) : '',
+              unit: typeof p?.unit === 'string' ? p.unit.trim().slice(0, 40) : '',
+            }))
+            .filter((p: { name: string }) => p.name.length > 0);
+          if (validParams.length > 0) {
+            entry.parameters = validParams;
+          }
+        }
+
+        if (item?.customTariffs && typeof item.customTariffs === 'object' && !Array.isArray(item.customTariffs)) {
+          const tariffs: Record<string, number> = {};
+          for (const [k, v] of Object.entries(item.customTariffs)) {
+            const num = Number(v);
+            if (typeof k === 'string' && k.trim() && Number.isFinite(num) && num >= 0) {
+              tariffs[k.trim().slice(0, 80)] = Math.round(num * 100) / 100;
+            }
+          }
+          if (Object.keys(tariffs).length > 0) {
+            entry.customTariffs = tariffs;
+          }
+        }
+
+        sanitized.push(entry);
+      }
+
+      // RLS on clinic_settings restricts UPDATE to admin role; elevate only for this column-scoped write
+      await withRlsContext({ ...req.authUser, role: 'admin' }, async (tx) => {
+        const existing = await tx.select().from(schema.clinicSettingsTable).limit(1);
+        if (existing.length > 0) {
+          await tx
+            .update(schema.clinicSettingsTable)
+            .set({ customLabTests: sanitized, updatedAt: new Date() })
+            .where(eq(schema.clinicSettingsTable.id, existing[0].id));
+        } else {
+          await tx.insert(schema.clinicSettingsTable).values({ id: 'default', customLabTests: sanitized });
+        }
+      });
+
+      await writeAuditLog({
+        eventType: 'LAB_CATALOG_UPDATED',
+        actorId: req.authUser.id,
+        actorName: req.authUser.name,
+        actorRole: req.authUser.role,
+        targetEntity: 'clinic_settings',
+        ipAddress: getClientIp(req),
+        status: 'success',
+        details: { testCount: sanitized.length },
+      });
+
+      res.json({ success: true, customLabTests: sanitized });
+    } catch (err) {
+      console.error('Lab catalog update error:', err);
+      res.status(500).json({ error: 'Failed to save lab test catalog' });
+    }
+  });
+
   // Persist database backup export timestamp & audit trail entry
   router.post('/api/clinic-settings/record-backup', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
     try {
@@ -202,7 +302,7 @@ export function createClinicRouter(): Router {
   // RLS-scoped clinic sync (supports optional ?since=<ISO> incremental filter and ?limit=<N> cap)
   router.get('/api/sync-all', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const role = req.authUser.role;
+      await ensureStaffModulesColumn();
       const rawSince = typeof req.query.since === 'string' ? req.query.since.trim() : '';
       let sinceDate: Date | null = null;
       if (rawSince) {
@@ -217,39 +317,46 @@ export function createClinicRouter(): Router {
       const rowLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 5000) : null;
       const syncedAt = new Date().toISOString();
 
-      const result = await withRlsContext(req.authUser, async (tx) => {
-        const settingsList = await tx.select().from(schema.clinicSettingsTable).limit(1);
-        const payload: Record<string, any> = {
-          clinicSettings: settingsList[0] || null,
-          syncedAt,
-          incremental: Boolean(sinceDate),
-        };
+      const payload: Record<string, any> = {
+        clinicSettings: null,
+        syncedAt,
+        incremental: Boolean(sinceDate),
+      };
 
-        const syncWarnings: string[] = [];
-        for (const spec of SYNC_SPECS) {
-          if (!canAccessEntity(role, spec.entityKey, 'read')) {
-            payload[spec.responseKey] = [];
-            continue;
-          }
-          try {
-            const baseQuery = sinceDate
-              ? tx.select().from(spec.table).where(gte(spec.orderCol, sinceDate)).orderBy(desc(spec.orderCol))
-              : tx.select().from(spec.table).orderBy(desc(spec.orderCol));
-            const rows = rowLimit ? await baseQuery.limit(rowLimit) : await baseQuery;
-            payload[spec.responseKey] = spec.entityKey === 'staff_users' ? rows.map(sanitizeUser) : rows;
-          } catch (err) {
-            console.error(`Sync-all failed for entity ${spec.entityKey}:`, err);
-            syncWarnings.push(spec.entityKey);
-            payload[spec.responseKey] = [];
-          }
-        }
-        if (syncWarnings.length > 0) {
-          payload._syncWarnings = syncWarnings;
-        }
-        return payload;
+      await withRlsContext(req.authUser, async (tx) => {
+        const settingsList = await tx.select().from(schema.clinicSettingsTable).limit(1);
+        payload.clinicSettings = settingsList[0] || null;
       });
 
-      res.json(result);
+      const syncWarnings: string[] = [];
+      for (const spec of SYNC_SPECS) {
+        const authorizedRole = resolveAuthorizedRole(req.authUser, spec.entityKey, 'read');
+        if (!authorizedRole) {
+          payload[spec.responseKey] = [];
+          continue;
+        }
+        try {
+          const rows = await withRlsContext(
+            { ...req.authUser, role: authorizedRole },
+            async (tx) => {
+              const baseQuery = sinceDate
+                ? tx.select().from(spec.table).where(gte(spec.orderCol, sinceDate)).orderBy(desc(spec.orderCol))
+                : tx.select().from(spec.table).orderBy(desc(spec.orderCol));
+              return rowLimit ? await baseQuery.limit(rowLimit) : await baseQuery;
+            }
+          );
+          payload[spec.responseKey] = spec.entityKey === 'staff_users' ? rows.map(sanitizeUser) : rows;
+        } catch (err) {
+          console.error(`Sync-all failed for entity ${spec.entityKey}:`, err);
+          syncWarnings.push(spec.entityKey);
+          payload[spec.responseKey] = [];
+        }
+      }
+      if (syncWarnings.length > 0) {
+        payload._syncWarnings = syncWarnings;
+      }
+
+      res.json(payload);
     } catch (err) {
       console.error('Sync all error:', err);
       res.status(500).json({ error: 'Failed to synchronize clinic records' });

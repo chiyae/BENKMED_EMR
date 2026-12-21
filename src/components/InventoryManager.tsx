@@ -115,6 +115,7 @@ interface InventoryManagerProps {
   onNavigateRole?: (role: UserRole) => void;
   staffUsers?: StaffUser[];
   onAddStaffUser?: (newUser: Omit<StaffUser, 'id' | 'joinedDate'>) => void;
+  onUpdateStaffUser?: (updated: Pick<StaffUser, 'id' | 'name' | 'role' | 'allowedModules'>) => void;
   onToggleStaffStatus?: (userId: string) => void;
   onResetStaffPassword?: (userId: string, newPassword: string) => void;
   insuranceProviders?: InsuranceProvider[];
@@ -128,6 +129,15 @@ interface InventoryManagerProps {
   initialSearchQuery?: string;
   activeTabProp?: 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'reports' | 'clinical_reports' | 'payroll' | 'expenses' | 'add_item' | 'settings';
   onActiveTabChange?: (tab: string) => void;
+  mode?: 'admin' | 'stock';
+  stockFilterModeProp?: 'all' | 'low_stock' | 'near_expiry';
+  stockFilterTrigger?: number;
+  procurementScopeProp?: 'low_stock' | 'all';
+  procurementScopeTrigger?: number;
+  onOpenStockTab?: (
+    tab: 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'add_item',
+    options?: { filterMode?: 'all' | 'low_stock' | 'near_expiry'; procurementScope?: 'low_stock' | 'all' }
+  ) => void;
 }
 
 export default function InventoryManager({
@@ -174,6 +184,7 @@ export default function InventoryManager({
   onNavigateRole,
   staffUsers = [],
   onAddStaffUser,
+  onUpdateStaffUser,
   onToggleStaffStatus,
   onResetStaffPassword,
   insuranceProviders = [],
@@ -186,12 +197,26 @@ export default function InventoryManager({
   onSaveStocktakeRecords,
   initialSearchQuery,
   activeTabProp,
-  onActiveTabChange
+  onActiveTabChange,
+  mode = 'admin',
+  stockFilterModeProp,
+  stockFilterTrigger,
+  procurementScopeProp,
+  procurementScopeTrigger,
+  onOpenStockTab
 }: InventoryManagerProps) {
 type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'reports' | 'clinical_reports' | 'payroll' | 'expenses' | 'add_item' | 'settings';
+type StockTabKey = 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'add_item';
+const isStockMode = mode === 'stock';
+const STOCK_TAB_KEYS: StockTabKey[] = ['inventory_list', 'transfers', 'procurement', 'lpos', 'vendors', 'stocktake', 'add_item'];
 
-  const [internalActiveTab, setInternalActiveTab] = useState<AdminTabKey>(activeTabProp || 'dashboard');
-  const activeTab: AdminTabKey = activeTabProp ?? internalActiveTab;
+  const [internalActiveTab, setInternalActiveTab] = useState<AdminTabKey>(
+    activeTabProp || (isStockMode ? 'inventory_list' : 'dashboard')
+  );
+  const rawActiveTab: AdminTabKey = activeTabProp ?? internalActiveTab;
+  const activeTab: AdminTabKey = isStockMode && !STOCK_TAB_KEYS.includes(rawActiveTab as StockTabKey)
+    ? 'inventory_list'
+    : rawActiveTab;
 
   const setActiveTab = (nextTab: AdminTabKey) => {
     setInternalActiveTab(nextTab);
@@ -204,6 +229,18 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
     scope: 'all',
     trigger: 0,
   });
+
+  useEffect(() => {
+    if (!stockFilterTrigger || !stockFilterModeProp) return;
+    setStockFilterMode(stockFilterModeProp);
+    setStockListSearch('');
+    setStockListPage(1);
+  }, [stockFilterModeProp, stockFilterTrigger]);
+
+  useEffect(() => {
+    if (!procurementScopeTrigger || !procurementScopeProp) return;
+    setProcurementScopeState((prev) => ({ scope: procurementScopeProp, trigger: prev.trigger + 1 }));
+  }, [procurementScopeProp, procurementScopeTrigger]);
 
   useEffect(() => {
     if (!initialSearchQuery) return;
@@ -311,19 +348,23 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
           {/* Top Row: Back Navigation, Page Title, and Contextual Meta */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('dashboard');
-                }}
-                className="px-3 py-1.5 bg-[#f4f5fb] hover:bg-[#e9ebf7] dark:bg-[#0b0e1f] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] transition-all cursor-pointer flex items-center gap-2 text-xs font-bold shrink-0 group"
-                title="Return to Main Admin Dashboard Hub"
-              >
-                <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-                <span>Back to Dashboard</span>
-              </button>
+              {!isStockMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('dashboard');
+                    }}
+                    className="px-3 py-1.5 bg-[#f4f5fb] hover:bg-[#e9ebf7] dark:bg-[#0b0e1f] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] transition-all cursor-pointer flex items-center gap-2 text-xs font-bold shrink-0 group"
+                    title="Return to Main Admin Dashboard Hub"
+                  >
+                    <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+                    <span>Back to Dashboard</span>
+                  </button>
 
-              <div className="h-6 w-px bg-[#d9dcee] dark:bg-[#2c3262] hidden sm:block" />
+                  <div className="h-6 w-px bg-[#d9dcee] dark:bg-[#2c3262] hidden sm:block" />
+                </>
+              )}
 
               <div>
                 <div className="flex items-center gap-2">
@@ -609,6 +650,10 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
           currency={currency}
           auditRefreshKey={isAuditModalOpen}
           onNavigateTab={(tab) => {
+            if (STOCK_TAB_KEYS.includes(tab as StockTabKey) && onOpenStockTab) {
+              onOpenStockTab(tab as StockTabKey, tab === 'inventory_list' ? { filterMode: 'all' } : undefined);
+              return;
+            }
             if (tab === 'inventory_list') {
               setStockFilterMode('all');
             }
@@ -619,10 +664,18 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
             setActiveTab('settings');
           }}
           onCreateLowStockLpo={() => {
+            if (onOpenStockTab) {
+              onOpenStockTab('procurement', { procurementScope: 'low_stock' });
+              return;
+            }
             setProcurementScopeState((prev) => ({ scope: 'low_stock', trigger: prev.trigger + 1 }));
             setActiveTab('procurement');
           }}
           onReviewExpiryList={() => {
+            if (onOpenStockTab) {
+              onOpenStockTab('inventory_list', { filterMode: 'near_expiry' });
+              return;
+            }
             setStockFilterMode('near_expiry');
             setStockListSearch('');
             setStockListPage(1);
@@ -638,7 +691,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       {activeTab !== 'dashboard' && (
         <div className="w-full space-y-4">
 
-          {activeTab === 'patients' && (
+          {!isStockMode && activeTab === 'patients' && (
             <AllPatientsDirectoryPage
               patients={patients}
               clinicSettings={clinicSettings}
@@ -1337,7 +1390,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       )}
 
       {/* TAB: CLINICAL & EPIDEMIOLOGICAL REPORTS (FULL PAGE) */}
-      {activeTab === 'clinical_reports' && (
+      {!isStockMode && activeTab === 'clinical_reports' && (
         <Suspense fallback={<div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-8 text-center text-xs text-muted-foreground">Loading clinical reports...</div>}>
           <ClinicalReportsView
             onBack={() => setActiveTab('dashboard')}
@@ -1354,7 +1407,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       )}
 
       {/* TAB: CONSOLIDATED REPORTS (P&L STATEMENT) */}
-      {activeTab === 'reports' && (
+      {!isStockMode && activeTab === 'reports' && (
         <div className="space-y-4">
           <div className="bg-white dark:bg-[#151a33] rounded-[14px] border border-[#d9dcee] dark:border-[#2c3262] p-5 space-y-5">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[#d9dcee] dark:border-[#2c3262] pb-4">
@@ -1555,7 +1608,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       )}
 
       {/* TAB: STAFF MANAGEMENT AND PAYROLL */}
-      {activeTab === 'payroll' && (
+      {!isStockMode && activeTab === 'payroll' && (
         <StaffManagementPayroll
           staffMembers={staffMembers}
           transactions={transactions}
@@ -1575,7 +1628,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       )}
 
       {/* TAB: CLINIC SETTINGS VIEW */}
-      {activeTab === 'settings' && clinicSettings && (
+      {!isStockMode && activeTab === 'settings' && clinicSettings && (
         <Suspense fallback={<div className="bg-white dark:bg-[#151a33] border border-[#d9dcee] dark:border-[#2c3262] rounded-[14px] p-8 text-center text-xs text-[#4a5072] dark:text-[#b4bad6]">Loading clinic setup...</div>}>
           <ClinicSettingsView
             settings={clinicSettings}
@@ -1586,6 +1639,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
             onAddStaffUser={(newUser) => {
               if (onAddStaffUser) onAddStaffUser(newUser);
             }}
+            onUpdateStaffUser={onUpdateStaffUser}
             onToggleStaffStatus={(userId) => {
               if (onToggleStaffStatus) onToggleStaffStatus(userId);
             }}
@@ -1695,7 +1749,7 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
         </div>
       )}
 
-      {selectedPatientForAdminView && (
+      {!isStockMode && selectedPatientForAdminView && (
         <AdminPatientProfileModal
           patient={selectedPatientForAdminView}
           vitals={vitals}
@@ -1715,35 +1769,39 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
         onNavigateTab={(tab) => setActiveTab(tab)}
       />
 
-      <DataAuditModal
-        isOpen={isAuditModalOpen}
-        patients={patients}
-        invoices={invoices}
-        transfers={transfers}
-        currency={currency}
-        onClose={() => setIsAuditModalOpen(false)}
-      />
+      {!isStockMode && (
+        <DataAuditModal
+          isOpen={isAuditModalOpen}
+          patients={patients}
+          invoices={invoices}
+          transfers={transfers}
+          currency={currency}
+          onClose={() => setIsAuditModalOpen(false)}
+        />
+      )}
 
-      <DatabaseBackupModal
-        isOpen={isBackupModalOpen}
-        clinicSettings={clinicSettings}
-        patients={patients}
-        vitals={vitals}
-        consultations={consultations}
-        labTests={labTests}
-        prescriptions={prescriptions}
-        inventory={inventory}
-        transfers={transfers}
-        invoices={invoices}
-        transactions={transactions}
-        staffMembers={staffMembers}
-        recurringExpenses={recurringExpenses}
-        vendors={vendors}
-        vendorQuotes={vendorQuotes}
-        lpos={lpos}
-        onRecordBackup={onRecordBackup}
-        onClose={() => setIsBackupModalOpen(false)}
-      />
+      {!isStockMode && (
+        <DatabaseBackupModal
+          isOpen={isBackupModalOpen}
+          clinicSettings={clinicSettings}
+          patients={patients}
+          vitals={vitals}
+          consultations={consultations}
+          labTests={labTests}
+          prescriptions={prescriptions}
+          inventory={inventory}
+          transfers={transfers}
+          invoices={invoices}
+          transactions={transactions}
+          staffMembers={staffMembers}
+          recurringExpenses={recurringExpenses}
+          vendors={vendors}
+          vendorQuotes={vendorQuotes}
+          lpos={lpos}
+          onRecordBackup={onRecordBackup}
+          onClose={() => setIsBackupModalOpen(false)}
+        />
+      )}
 
       <AddStockIntakeModal
         isOpen={isAddStockModalOpen}
@@ -1758,18 +1816,20 @@ type AdminTabKey = 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | '
       />
 
       {/* Finance Consultations in Selected Period Modal */}
-      <FinanceConsultationsModal
-        isOpen={isFinanceConsultationsModalOpen}
-        onClose={() => setIsFinanceConsultationsModalOpen(false)}
-        consultations={consultations}
-        patients={patients}
-        invoices={invoices}
-        transactions={transactions}
-        selectedPeriod={reportPeriod}
-        onChangePeriod={(p) => setReportPeriod(p)}
-        currency={currency}
-        clinicName={clinicSettings?.clinicName || 'MediCore OPD Clinic'}
-      />
+      {!isStockMode && (
+        <FinanceConsultationsModal
+          isOpen={isFinanceConsultationsModalOpen}
+          onClose={() => setIsFinanceConsultationsModalOpen(false)}
+          consultations={consultations}
+          patients={patients}
+          invoices={invoices}
+          transactions={transactions}
+          selectedPeriod={reportPeriod}
+          onChangePeriod={(p) => setReportPeriod(p)}
+          currency={currency}
+          clinicName={clinicSettings?.clinicName || 'MediCore OPD Clinic'}
+        />
+      )}
     </div>
   );
 }

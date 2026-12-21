@@ -16,6 +16,14 @@ import { SecurityAuditPanel } from './settings/SecurityAuditPanel';
 import { DatabaseBackupRestorePanel } from './settings/DatabaseBackupRestorePanel';
 import { AddClinicalServiceModal, EditTariffRateModal } from './settings/ServiceTariffModals';
 import { generateDrugSerialCode } from '../utils/drugCode';
+import {
+  ALL_MODULE_KEYS,
+  MODULE_DEFINITIONS,
+  getDefaultModulesForRole,
+  getModuleLabel,
+  getUserAllowedModules,
+  hasCustomModules,
+} from '../utils/accessControl';
 import { toast } from '../lib/toast';
 import {
   Building2,
@@ -74,6 +82,7 @@ interface ClinicSettingsViewProps {
   onSaveSettings: (newSettings: ClinicSettings) => void;
   staffUsers: StaffUser[];
   onAddStaffUser: (newUser: Omit<StaffUser, 'id' | 'joinedDate'>) => void;
+  onUpdateStaffUser?: (updated: Pick<StaffUser, 'id' | 'name' | 'role' | 'allowedModules'>) => void;
   onToggleStaffStatus: (userId: string) => void;
   onResetStaffPassword?: (userId: string, newPassword: string) => void;
   symptomsList?: string[];
@@ -112,6 +121,7 @@ const ROLE_LABELS: Record<UserRole, { label: string; bg: string; text: string }>
   lab_tech: { label: 'Lab Technician', bg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800', text: 'text-amber-700 dark:text-amber-300' },
   pharmacist: { label: 'Pharmacist', bg: 'bg-purple-50 dark:bg-purple-950/60 border-purple-200 dark:border-purple-800', text: 'text-purple-700 dark:text-purple-300' },
   billing: { label: 'Billing Cashier', bg: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800', text: 'text-indigo-700 dark:text-indigo-300' },
+  stock_manager: { label: 'Stock Manager', bg: 'bg-cyan-50 dark:bg-cyan-950/60 border-cyan-200 dark:border-cyan-800', text: 'text-cyan-700 dark:text-cyan-300' },
   admin: { label: 'Administrator', bg: 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700', text: 'text-slate-800 dark:text-slate-200' }
 };
 
@@ -120,6 +130,7 @@ export default function ClinicSettingsView({
   onSaveSettings,
   staffUsers,
   onAddStaffUser,
+  onUpdateStaffUser,
   onToggleStaffStatus,
   onResetStaffPassword,
   symptomsList = [],
@@ -1341,7 +1352,14 @@ export default function ClinicSettingsView({
   const [newStaffUsername, setNewStaffUsername] = useState('');
   const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<UserRole>('doctor');
+  const [newStaffModules, setNewStaffModules] = useState<UserRole[]>(() => getDefaultModulesForRole('doctor'));
   const [showNewPasswordVisible, setShowNewPasswordVisible] = useState(false);
+
+  // Edit Staff Access Modal State
+  const [editingStaffUser, setEditingStaffUser] = useState<StaffUser | null>(null);
+  const [editStaffName, setEditStaffName] = useState('');
+  const [editStaffRole, setEditStaffRole] = useState<UserRole>('doctor');
+  const [editStaffModules, setEditStaffModules] = useState<UserRole[]>([]);
 
   // Reset Password Modal State
   const [resetTargetUser, setResetTargetUser] = useState<StaffUser | null>(null);
@@ -1415,6 +1433,10 @@ export default function ClinicSettingsView({
       return;
     }
 
+    const selectedModules = newStaffRole === 'admin'
+      ? [...ALL_MODULE_KEYS]
+      : (newStaffModules.length > 0 ? newStaffModules : [newStaffRole]);
+
     onAddStaffUser({
       name: newStaffName.trim(),
       username: finalUsername,
@@ -1423,17 +1445,58 @@ export default function ClinicSettingsView({
       phone: '',
       role: newStaffRole,
       status: 'active',
-      mustChangePassword: true
+      mustChangePassword: true,
+      allowedModules: newStaffRole === 'admin' ? undefined : selectedModules
     });
 
     setNewStaffName('');
     setNewStaffUsername('');
     setNewStaffPassword('');
+    setNewStaffModules(getDefaultModulesForRole(newStaffRole));
     setIsAddingUser(false);
     setSaveSuccessMsg(`Staff user "${finalUsername}" created successfully!`);
     setTimeout(() => {
       setSaveSuccessMsg('');
     }, 3000);
+  };
+
+  const openEditStaffModal = (user: StaffUser) => {
+    setEditingStaffUser(user);
+    setEditStaffName(user.name);
+    setEditStaffRole(user.role);
+    setEditStaffModules(getUserAllowedModules(user));
+  };
+
+  const toggleModuleInList = (list: UserRole[], mod: UserRole): UserRole[] => {
+    if (list.includes(mod)) {
+      if (list.length === 1) return list;
+      return list.filter((m) => m !== mod);
+    }
+    return [...list, mod];
+  };
+
+  const handleSaveEditStaff = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStaffUser || !onUpdateStaffUser) return;
+    const trimmedName = editStaffName.trim();
+    if (!trimmedName) return;
+
+    const finalModules =
+      editStaffRole === 'admin'
+        ? undefined
+        : editStaffModules.length > 0
+        ? editStaffModules
+        : [editStaffRole];
+
+    onUpdateStaffUser({
+      id: editingStaffUser.id,
+      name: trimmedName,
+      role: editStaffRole,
+      allowedModules: finalModules,
+    });
+    setEditingStaffUser(null);
+    setSaveSuccessMsg(`Access permissions for "${trimmedName}" updated successfully!`);
+    setTimeout(() => setSaveSuccessMsg(''), 3000);
   };
 
   const handleAddSymptom = (e: React.FormEvent) => {
@@ -1705,7 +1768,7 @@ export default function ClinicSettingsView({
                   4. Baseline Consultation & Triage Fees (Cash)
                 </label>
                 <p className="text-xs text-[#4a5072] dark:text-[#b4bad6] font-sans mt-0.5">
-                  Standard baseline cash rates. (For multi-scheme insurance tariffs & procedures, see the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer hover:underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab).
+                  Standard baseline cash rates. (For procedures, lab tests & medicine tariffs, see the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer hover:underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab).
                 </p>
               </div>
               <span className="text-[11px] font-mono text-[#4a5072] dark:text-[#b4bad6] bg-white dark:bg-[#151a33] px-2.5 py-0.5 rounded-[6px] border border-[#d9dcee] dark:border-[#2c3262] self-start sm:self-auto">
@@ -2035,139 +2098,102 @@ export default function ClinicSettingsView({
             </div>
           </div>
 
-          {/* ========================================================= */}
-          {/* SUBTAB 1: CONSULTATIONS & TRIAGE CATALOGUE */}
-          {/* ========================================================= */}
           {priceSubTab === 'consultations' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#f4f5fb] dark:bg-[#0b0e1f] p-3.5 rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262]">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#4a5072] dark:text-[#b4bad6]" />
-                  <input
-                    type="text"
-                    placeholder="Search consultations & triage services..."
-                    value={consultationSearchQuery}
-                    onChange={(e) => setConsultationSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-[#151a33] border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono text-[#4a5072] dark:text-[#b4bad6] px-2.5 py-1 bg-white dark:bg-[#151a33] rounded-[8px] border border-[#d9dcee] dark:border-[#2c3262]">
-                    Currency: <strong className="text-[#1a1d33] dark:text-white">{isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewConsultName('');
-                      setNewConsultCode(`CONS-${Date.now().toString().slice(-4)}`);
-                      setNewConsultPrice('1500');
-                      setNewConsultDesc('');
-                      setIsAddConsultationModalOpen(true);
-                    }}
-                    className="px-3.5 py-2 bg-[#7c5cf0] hover:bg-[#6a48e0] text-white font-bold text-xs rounded-[10px] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Add Custom Consultation Service</span>
-                  </button>
-                </div>
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <input
+                  type="search"
+                  aria-label="Search consultations and triage services"
+                  placeholder="Search consultations & triage services..."
+                  value={consultationSearchQuery}
+                  onChange={(event) => setConsultationSearchQuery(event.target.value)}
+                  className="w-full sm:max-w-md px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-foreground"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewConsultName('');
+                    setNewConsultCode(`CONS-${Date.now().toString().slice(-4)}`);
+                    setNewConsultPrice('1500');
+                    setNewConsultDesc('');
+                    setIsAddConsultationModalOpen(true);
+                  }}
+                  className="px-3 py-2 bg-primary text-primary-foreground font-bold text-xs rounded-md inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add consultation service
+                </button>
               </div>
-
-              {/* Consultations Table or Empty State */}
-              {consultationServices.length === 0 ? (
-                <div className="flex items-center justify-center py-12 bg-white dark:bg-[#151a33] rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262]">
-                  <div className="text-center space-y-2">
-                    <p className="font-bold text-[#1a1d33] dark:text-white text-lg">No Consultation Services</p>
-                    <p className="text-sm text-[#4a5072] dark:text-[#b4bad6]">Click &ldquo;+ Add Custom Consultation Service&rdquo; above to create your own consultation items and set pricing.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-[12px] border border-[#d9dcee] dark:border-[#2c3262]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#f4f5fb] dark:bg-[#0b0e1f] border-b border-[#d9dcee] dark:border-[#2c3262] text-[#4a5072] dark:text-[#b4bad6] font-mono">
+              <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 dark:border-slate-700 text-muted-foreground">
+                    <tr>
+                      <th className="p-3">Code</th>
+                      <th className="p-3">Consultation / Service</th>
+                      <th className="p-3 text-right">Cash rate</th>
+                      <th className="p-3">Insurance scheme tariffs</th>
+                      <th className="p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                    {consultationServices
+                      .filter((service) =>
+                        `${service.name} ${service.code || ''}`.toLowerCase().includes(consultationSearchQuery.toLowerCase())
+                      )
+                      .map((service) => (
+                        <tr key={service.id}>
+                          <td className="p-3 font-code">{service.code || service.id}</td>
+                          <td className="p-3">
+                            <span className="font-semibold">{service.name}</span>
+                            {service.description && (
+                              <span className="block text-muted-foreground">{service.description}</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-right font-code">
+                            {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency}{' '}
+                            {service.basePrice.toLocaleString()}
+                          </td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap gap-1">
+                              {insuranceProviders
+                                .filter((provider) => provider.status === 'active' && provider.id !== 'INS-CASH')
+                                .map((provider) => {
+                                  const tariffKey = service.code || service.id;
+                                  const hasOverride = provider.customTariffs?.[tariffKey] !== undefined;
+                                  const rate = hasOverride
+                                    ? provider.customTariffs![tariffKey]
+                                    : Math.round(service.basePrice * (1 + provider.defaultMarkupPercent / 100));
+                                  return (
+                                    <span key={provider.id} className="rounded border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                      {provider.code}: {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency} {rate.toLocaleString()}
+                                    </span>
+                                  );
+                                })}
+                            </div>
+                          </td>
+                          <td className="p-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenConsultationTariff(service)}
+                              className="text-primary hover:underline font-semibold"
+                            >
+                              Edit tariffs
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    {consultationServices.length === 0 && (
                       <tr>
-                        <th className="p-3">Service Code</th>
-                        <th className="p-3">Consultation / Service Name</th>
-                        <th className="p-3 text-right">Standard Cash Rate</th>
-                        <th className="p-3">Insurance Scheme Tariffs</th>
-                        <th className="p-3 text-center">Actions</th>
+                        <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                          No consultation services configured.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#d9dcee] dark:divide-[#2c3262] bg-white dark:bg-[#151a33]">
-                      {consultationServices
-                        .filter(s => 
-                          s.name.toLowerCase().includes(consultationSearchQuery.toLowerCase()) ||
-                          (s.code && s.code.toLowerCase().includes(consultationSearchQuery.toLowerCase()))
-                        )
-                        .map((service) => {
-                          const itemKey = service.code || service.id;
-                          return (
-                            <tr key={service.id} className="hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] transition-colors">
-                              <td className="p-3 font-mono tabular-nums font-bold text-[#5b3fd0] dark:text-[#c4b5fd]">
-                                {service.code || service.id}
-                              </td>
-                              <td className="p-3">
-                                <p className="font-bold text-[#1a1d33] dark:text-white">{service.name}</p>
-                                {service.description && (
-                                  <p className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] font-sans mt-0.5">{service.description}</p>
-                                )}
-                              </td>
-                              <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
-                                {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency} {service.basePrice.toLocaleString()}
-                              </td>
-                              <td className="p-3">
-                                <div className="flex flex-wrap gap-1.5 max-w-md">
-                                  {insuranceProviders.filter(p => p.status === 'active' && p.id !== 'INS-CASH').length === 0 ? (
-                                    <span className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] italic">No insurance schemes active</span>
-                                  ) : (
-                                    insuranceProviders
-                                      .filter(p => p.status === 'active' && p.id !== 'INS-CASH')
-                                      .map(p => {
-                                        const hasOverride = p.customTariffs && p.customTariffs[itemKey] !== undefined;
-                                        const finalPrice = hasOverride 
-                                          ? p.customTariffs![itemKey]
-                                          : Math.round(service.basePrice * (1 + (p.defaultMarkupPercent / 100)));
-
-                                        return (
-                                          <span 
-                                            key={p.id}
-                                            className={`px-2 py-0.5 rounded-[6px] text-[10px] font-mono tabular-nums font-bold border ${
-                                              hasOverride 
-                                                ? 'bg-[#ede9fe] dark:bg-[#2a1f5c] text-[#5b3fd0] dark:text-[#c4b5fd] border-[#7c5cf0]/40' 
-                                                : 'bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#4a5072] dark:text-[#b4bad6] border-[#d9dcee] dark:border-[#2c3262]'
-                                            }`}
-                                            title={hasOverride ? `${p.name}: Custom agreed tariff override` : `${p.name}: Auto ${p.defaultMarkupPercent}% markup`}
-                                          >
-                                            {p.code}: {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency} {finalPrice.toLocaleString()}
-                                            {hasOverride && <span className="ml-1 text-[#5b3fd0] dark:text-[#c4b5fd] font-black">★</span>}
-                                          </span>
-                                        );
-                                      })
-                                  )}
-                                </div>
-                              </td>
-                              <td className="p-3 text-center">
-                                <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenConsultationTariff(service)}
-                                    className="px-2.5 py-1 bg-[#ede9fe] hover:bg-[#ddd6fe] dark:bg-[#2a1f5c] dark:hover:bg-[#3a2a7a] text-[#5b3fd0] dark:text-[#c4b5fd] font-bold text-[11px] rounded-[8px] border border-[#d9dcee] dark:border-[#3a4180] cursor-pointer flex items-center gap-1"
-                                    title="Edit Cash Price & Scheme Tariffs"
-                                  >
-                                    <Edit className="w-3 h-3" />
-                                    <span>Edit Tariffs</span>
-                                  </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                    )}
                   </tbody>
                 </table>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
           {/* ========================================================= */}
           {/* SUBTAB 2: CLINICAL PROCEDURES CATALOGUE */}
@@ -2746,12 +2772,12 @@ export default function ClinicSettingsView({
                 Insurance Providers & Health Schemes
               </h3>
               <p className="text-xs text-[#4a5072] dark:text-[#b4bad6] max-w-xl">
-                Register the insurance companies and medical aid schemes your clinic accepts. Once added, they will automatically appear in the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab, where you can set agreed tariff prices per provider for every consultation, procedure, lab test, and medicine.
+                Register the insurance companies and medical aid schemes your clinic accepts. Once added, they will automatically appear in the <strong className="text-[#5b3fd0] dark:text-[#c4b5fd] cursor-pointer underline" onClick={() => setActiveTab('prices')}>Price Catalogues</strong> tab, where you can set agreed tariff prices per provider for every procedure, lab test, and medicine.
               </p>
               <div className="flex items-start gap-2 mt-2 p-3 bg-[#f4f5fb] dark:bg-[#0b0e1f] border border-[#d9dcee] dark:border-[#2c3262] rounded-[10px]">
                 <Info className="w-4 h-4 text-[#5b3fd0] dark:text-[#c4b5fd] shrink-0 mt-0.5" />
                 <p className="text-[11px] text-[#4a5072] dark:text-[#b4bad6]">
-                  <strong className="text-[#1a1d33] dark:text-white">How it works:</strong> After you register a provider here (e.g. &ldquo;MASM&rdquo;), go to <em>Price Catalogues → Consultations</em> and click <em>Edit Tariffs</em> on any service. You will see a field to enter the specific agreed price for &ldquo;MASM&rdquo;. Repeat for Procedures, Lab Tests, and Medicines.
+                  <strong className="text-[#1a1d33] dark:text-white">How it works:</strong> After you register a provider here (e.g. &ldquo;MASM&rdquo;), go to <em>Price Catalogues → Procedures</em> and click <em>Edit Tariffs</em> on any service. You will see a field to enter the specific agreed price for &ldquo;MASM&rdquo;. Repeat for Lab Tests and Medicines.
                 </p>
               </div>
             </div>
@@ -2993,7 +3019,11 @@ export default function ClinicSettingsView({
                   </label>
                   <select
                     value={newStaffRole}
-                    onChange={(e) => setNewStaffRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setNewStaffRole(nextRole);
+                      setNewStaffModules(getDefaultModulesForRole(nextRole));
+                    }}
                     className="w-full text-xs font-bold border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] p-2 bg-white dark:bg-[#151a33] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]/30"
                   >
                     <option value="doctor">Medical Doctor</option>
@@ -3001,8 +3031,78 @@ export default function ClinicSettingsView({
                     <option value="lab_tech">Lab Technician</option>
                     <option value="pharmacist">Pharmacist</option>
                     <option value="billing">Billing Cashier</option>
+                    <option value="stock_manager">Stock Manager</option>
                     <option value="admin">Administrator</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Accessible Modules Selector */}
+              <div className="pt-2 border-t border-[#d9dcee] dark:border-[#2c3262] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-[11px] font-mono font-bold text-[#1a1d33] dark:text-white uppercase">
+                      Accessible Modules
+                    </label>
+                    <p className="text-[11px] text-[#4a5072] dark:text-[#b4bad6]">
+                      {newStaffRole === 'admin'
+                        ? 'Administrators automatically have access to all clinic modules.'
+                        : 'Select every module this staff member is allowed to open.'}
+                    </p>
+                  </div>
+                  {newStaffRole !== 'admin' && (
+                    <div className="flex items-center gap-2 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setNewStaffModules(ALL_MODULE_KEYS.filter((role) => role !== 'admin'))}
+                        className="text-[#5b3fd0] dark:text-[#c4b5fd] hover:underline cursor-pointer"
+                      >
+                        Select all
+                      </button>
+                      <span className="text-[#b9bfdc]">•</span>
+                      <button
+                        type="button"
+                        onClick={() => setNewStaffModules(getDefaultModulesForRole(newStaffRole))}
+                        className="text-[#4a5072] dark:text-[#b4bad6] hover:underline cursor-pointer"
+                      >
+                        Reset defaults
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {MODULE_DEFINITIONS.map((mod) => {
+                    const isAdminLocked = newStaffRole === 'admin';
+                    const isAdminModule = mod.role === 'admin';
+                    const checked = isAdminLocked || (!isAdminModule && newStaffModules.includes(mod.role));
+                    return (
+                      <label
+                        key={mod.role}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-[10px] border transition-colors ${
+                          checked
+                            ? 'bg-white dark:bg-slate-800 border-[#7c5cf0]'
+                            : 'bg-white/60 dark:bg-slate-800 border-[#d9dcee] dark:border-[#2c3262]'
+                        } ${isAdminLocked ? 'opacity-75 cursor-default' : 'cursor-pointer'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isAdminLocked || isAdminModule}
+                          onChange={() => setNewStaffModules((prev) => toggleModuleInList(prev, mod.role))}
+                          className="mt-0.5 accent-[#7c5cf0]"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1a1d33] dark:text-white leading-tight">
+                            {mod.label}
+                          </p>
+                          <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] mt-0.5 leading-snug">
+                            {mod.description}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -3033,6 +3133,7 @@ export default function ClinicSettingsView({
                   <th className="p-3">Staff Name</th>
                   <th className="p-3">Username</th>
                   <th className="p-3">Access Role</th>
+                  <th className="p-3">Modules</th>
                   <th className="p-3">Status</th>
                   <th className="p-3 text-center">Actions</th>
                 </tr>
@@ -3040,6 +3141,8 @@ export default function ClinicSettingsView({
               <tbody className="divide-y divide-[#d9dcee] dark:divide-[#2c3262] bg-white dark:bg-[#151a33]">
                 {staffUsers.map((user) => {
                   const roleMeta = ROLE_LABELS[user.role] || { label: user.role, bg: 'bg-[#f4f5fb]', text: 'text-[#1a1d33]' };
+                  const allowedModules = getUserAllowedModules(user);
+                  const isCustom = hasCustomModules(user);
                   return (
                     <tr key={user.id} className="hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] transition-colors">
                       <td className="p-3 font-bold text-[#1a1d33] dark:text-white">
@@ -3054,6 +3157,28 @@ export default function ClinicSettingsView({
                         </span>
                       </td>
                       <td className="p-3">
+                        {user.role === 'admin' ? (
+                          <span className="text-[10px] font-mono text-[#4a5072] dark:text-[#b4bad6]">
+                            All modules
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {allowedModules.map((mod) => (
+                              <span
+                                key={`${user.id}-${mod}`}
+                                className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold border ${
+                                  isCustom
+                                    ? 'bg-[#ede9fe] dark:bg-[#2a1f5c] text-[#5b3fd0] dark:text-[#c4b5fd] border-[#c4b5fd] dark:border-[#4c3a94]'
+                                    : 'bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#4a5072] dark:text-[#b4bad6] border-[#d9dcee] dark:border-[#2c3262]'
+                                }`}
+                              >
+                                {getModuleLabel(mod)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
                         <span className={`px-2 py-0.5 rounded-[6px] text-[10px] font-bold ${
                           user.status === 'active'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
@@ -3063,7 +3188,18 @@ export default function ClinicSettingsView({
                         </span>
                       </td>
                       <td className="p-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          {onUpdateStaffUser && (
+                            <button
+                              type="button"
+                              onClick={() => openEditStaffModal(user)}
+                              className="px-2.5 py-1 text-[11px] font-bold rounded-[8px] border border-[#b9bfdc] dark:border-[#3a4180] text-[#1a1d33] dark:text-[#e8eaf6] hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] cursor-pointer flex items-center gap-1"
+                              title="Edit name, role & accessible modules"
+                            >
+                              <Edit className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onToggleStaffStatus(user.id)}
@@ -4388,6 +4524,159 @@ export default function ClinicSettingsView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MODAL 10B: EDIT STAFF USER & ACCESSIBLE MODULES */}
+      {editingStaffUser && (
+        <div className="fixed inset-0 z-50 bg-[#0b0e1f]/60 backdrop-blur-xs flex items-center justify-center p-3 animate-fade-in">
+          <form
+            onSubmit={handleSaveEditStaff}
+            className="bg-white dark:bg-slate-800 rounded-[14px] border border-[#d9dcee] dark:border-[#2c3262] shadow-2xl max-w-xl w-full p-4 sm:p-5 space-y-4 animate-scale-up max-h-[calc(100vh-24px)] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-[#d9dcee] dark:border-[#2c3262] pb-2.5">
+              <div className="flex items-center gap-2 text-[#5b3fd0] dark:text-[#c4b5fd]">
+                <Edit className="w-4 h-4 text-[#7c5cf0] dark:text-[#c4b5fd]" />
+                <h3 className="font-headline font-bold text-sm sm:text-base text-[#1a1d33] dark:text-white">
+                  Edit Staff Access: {editingStaffUser.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingStaffUser(null)}
+                className="p-1 text-[#4a5072] hover:text-[#1a1d33] dark:text-[#b4bad6] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-mono font-bold text-[#4a5072] dark:text-[#b4bad6] uppercase mb-1">
+                  Full Staff Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editStaffName}
+                  onChange={(e) => setEditStaffName(e.target.value)}
+                  className="w-full text-xs font-semibold border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] p-2 bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]/30"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-mono font-bold text-[#4a5072] dark:text-[#b4bad6] uppercase mb-1">
+                  Primary Role *
+                </label>
+                <select
+                  value={editStaffRole}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as UserRole;
+                    setEditStaffRole(nextRole);
+                    setEditStaffModules((prev) =>
+                      nextRole === 'admin'
+                        ? [...ALL_MODULE_KEYS]
+                        : prev.includes(nextRole)
+                        ? prev
+                        : [...prev, nextRole]
+                    );
+                  }}
+                  className="w-full text-xs font-bold border border-[#b9bfdc] dark:border-[#3a4180] rounded-[10px] p-2 bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-[#e8eaf6] focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]/30"
+                >
+                  <option value="doctor">Medical Doctor</option>
+                  <option value="nurse">Nurse Triage</option>
+                  <option value="lab_tech">Lab Technician</option>
+                  <option value="pharmacist">Pharmacist</option>
+                  <option value="billing">Billing Cashier</option>
+                  <option value="stock_manager">Stock Manager</option>
+                  <option value="admin">Administrator</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#d9dcee] dark:border-[#2c3262]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-[11px] font-mono font-bold text-[#1a1d33] dark:text-white uppercase">
+                    Accessible Modules
+                  </label>
+                  <p className="text-[11px] text-[#4a5072] dark:text-[#b4bad6]">
+                    {editStaffRole === 'admin'
+                      ? 'Administrators automatically have access to all clinic modules.'
+                      : 'Check every module this staff member should be able to access.'}
+                  </p>
+                </div>
+                {editStaffRole !== 'admin' && (
+                  <div className="flex items-center gap-2 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setEditStaffModules(ALL_MODULE_KEYS.filter((role) => role !== 'admin'))}
+                      className="text-[#5b3fd0] dark:text-[#c4b5fd] hover:underline cursor-pointer"
+                    >
+                      Select all
+                    </button>
+                    <span className="text-[#b9bfdc]">•</span>
+                    <button
+                      type="button"
+                      onClick={() => setEditStaffModules(getDefaultModulesForRole(editStaffRole))}
+                      className="text-[#4a5072] dark:text-[#b4bad6] hover:underline cursor-pointer"
+                    >
+                      Reset defaults
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {MODULE_DEFINITIONS.map((mod) => {
+                  const isAdminLocked = editStaffRole === 'admin';
+                  const isAdminModule = mod.role === 'admin';
+                  const checked = isAdminLocked || (!isAdminModule && editStaffModules.includes(mod.role));
+                  return (
+                    <label
+                      key={mod.role}
+                      className={`flex items-start gap-2.5 p-2.5 rounded-[10px] border transition-colors ${
+                        checked
+                          ? 'bg-white dark:bg-slate-800 border-[#7c5cf0]'
+                          : 'bg-white/60 dark:bg-slate-800 border-[#d9dcee] dark:border-[#2c3262]'
+                      } ${isAdminLocked ? 'opacity-75 cursor-default' : 'cursor-pointer'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={isAdminLocked || isAdminModule}
+                        onChange={() => setEditStaffModules((prev) => toggleModuleInList(prev, mod.role))}
+                        className="mt-0.5 accent-[#7c5cf0]"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#1a1d33] dark:text-white leading-tight">
+                          {mod.label}
+                        </p>
+                        <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] mt-0.5 leading-snug">
+                          {mod.description}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#d9dcee] dark:border-[#2c3262]">
+              <button
+                type="button"
+                onClick={() => setEditingStaffUser(null)}
+                className="px-4 py-2 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] text-[#4a5072] dark:text-[#b4bad6] text-xs font-bold hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-[10px] bg-[#7c5cf0] hover:bg-[#6a48e0] text-white font-bold text-xs cursor-pointer"
+              >
+                Save Access Changes
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

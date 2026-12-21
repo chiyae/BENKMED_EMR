@@ -21,6 +21,7 @@ import StaffManagementPayroll from './StaffManagementPayroll';
 import InsuranceClaimsDesk from './InsuranceClaimsDesk';
 import PaymentReceiptModal from './PaymentReceiptModal';
 import { Button } from './ui';
+import { mergeLabCatalog } from '../utils/labCatalog';
 import { 
   DollarSign, 
   CheckCircle, 
@@ -370,22 +371,10 @@ export default function BillingFinance({
   const [otcError, setOtcError] = useState('');
 
   const availableOtcLabs = useMemo(() => {
-    const defaults = [
-      { name: 'Malaria Rapid Test (RDT)', price: 800 },
-      { name: 'Complete Blood Count (CBC)', price: 1200 },
-      { name: 'Random Blood Sugar (RBS)', price: 400 },
-      { name: 'Urinalysis (U/A)', price: 600 },
-      { name: 'Widal Typhoid Test', price: 900 },
-      { name: 'Lipid Profile', price: 1500 },
-      { name: 'Renal Function Test', price: 1800 }
-    ];
-    const custom = clinicSettings?.customLabTests || [];
-    if (custom.length === 0) return defaults;
-    const seen = new Set(custom.map(c => c.name.toLowerCase().trim()));
-    return [
-      ...custom.map(c => ({ name: c.name, price: c.price })),
-      ...defaults.filter(d => !seen.has(d.name.toLowerCase().trim()))
-    ];
+    return mergeLabCatalog(clinicSettings?.customLabTests).map((test) => ({
+      name: test.name,
+      price: test.price,
+    }));
   }, [clinicSettings?.customLabTests]);
 
   const otcOrderTotal = useMemo(() => {
