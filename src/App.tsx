@@ -2769,6 +2769,40 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     return updatedPatient;
   };
 
+  const handleCancelConsultationQueue = (patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient || patient.status !== 'waiting_consult') return;
+    if (!window.confirm(`Remove ${patient.name} from the consultation queue?`)) return;
+
+    const updatedPatient: Patient = { ...patient, status: 'discharged' };
+    setPatients(prev => prev.map(p => p.id === patientId ? updatedPatient : p));
+    trackedSync('/api/entity/patients', {
+      method: 'POST',
+      body: JSON.stringify(updatedPatient)
+    }, 'remove patient from consultation queue');
+
+    const dischargedEncounters = encounters.filter(
+      encounter =>
+        encounter.patientId === patientId &&
+        encounter.status === 'in_progress' &&
+        (encounter.destinationQueue === 'consultation' || encounter.type === 'OPD')
+    );
+    if (dischargedEncounters.length > 0) {
+      const dischargedIds = new Set(dischargedEncounters.map(encounter => encounter.id));
+      setEncounters(prev =>
+        prev.map(encounter =>
+          dischargedIds.has(encounter.id) ? { ...encounter, status: 'discharged' } : encounter
+        )
+      );
+      dischargedEncounters.forEach(encounter => {
+        trackedSync('/api/entity/encounters', {
+          method: 'POST',
+          body: JSON.stringify({ ...encounter, status: 'discharged' })
+        }, 'cancel consultation queue encounter');
+      });
+    }
+  };
+
   // 2. Nurse: Save Triage Screening & Vitals Draft (persists without advancing status)
   const handleSaveTriageDraft = (patientId: string, draft: TriageDraft) => {
     const existingPatient = patients.find(p => p.id === patientId);
@@ -4381,6 +4415,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 inventory={inventory}
                 insuranceProviders={insuranceProviders}
                 onAddConsultation={handleAddConsultation}
+                onCancelConsultationQueue={handleCancelConsultationQueue}
                 onAmendConsultation={handleAmendConsultation}
                 onAddLabOrder={handleAddLabOrder}
                 onAddPrescription={handleAddPrescription}
