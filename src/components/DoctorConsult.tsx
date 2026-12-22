@@ -34,6 +34,7 @@ interface DoctorConsultProps {
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
   onAddConsultation: (consultation: Omit<Consultation, 'id' | 'consultedAt'>) => void;
+  onCancelConsultationQueue?: (patientId: string) => void;
   onAmendConsultation?: (original: Consultation, submission: ConsultationSubmission) => void;
   onAddLabOrder: (patientId: string, testName: string, price: number) => void;
   onAddPrescription: (patientId: string, medications: PrescriptionItem[], price: number) => string; // returns Rx ID
@@ -61,6 +62,7 @@ export default function DoctorConsult({
   insuranceProviders = [],
   clinicSettings,
   onAddConsultation,
+  onCancelConsultationQueue,
   onAmendConsultation,
   onAddLabOrder,
   onAddPrescription,
@@ -164,6 +166,14 @@ export default function DoctorConsult({
     setHistoryReturnToConsultation(false);
     setEditingConsultationId(null);
     setIsHistoryModalOpen(true);
+    setSelectedLabReport(null);
+  };
+
+  const handleStartConsultation = (id: string) => {
+    setSelectedPatientId(id);
+    setHistoryReturnToConsultation(false);
+    setEditingConsultationId(null);
+    setIsHistoryModalOpen(false);
     setSelectedLabReport(null);
   };
 
@@ -514,7 +524,7 @@ export default function DoctorConsult({
                         </div>
 
                         {/* Badges & Actions */}
-                        <div className="flex items-center gap-3 self-end lg:self-auto shrink-0">
+                        <div className="flex items-center gap-2 self-end lg:self-auto shrink-0">
                           {hasDraft && (
                             <div className="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 font-bold px-2.5 py-1 rounded-full border border-amber-100 dark:border-amber-800 text-xs">
                               <FileText className="w-3.5 h-3.5" />
@@ -533,10 +543,32 @@ export default function DoctorConsult({
                             </div>
                           )}
 
+                          {p.status === 'waiting_consult' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleStartConsultation(p.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+                              >
+                                <Stethoscope className="w-3.5 h-3.5" />
+                                <span>Initiate Consultation</span>
+                              </button>
+                              {onCancelConsultationQueue && (
+                                <button
+                                  type="button"
+                                  onClick={() => onCancelConsultationQueue(p.id)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Remove from Queue</span>
+                                </button>
+                              )}
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleSelectPatient(p.id)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>View Person</span>
