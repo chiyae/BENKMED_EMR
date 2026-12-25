@@ -601,6 +601,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
 
   // Current Logged-In Staff User state (verified via server session on bootstrap)
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
+  const [isAuthInitializing, setIsAuthInitializing] = useState(true);
   const [isSyncingFromPostgres, setIsSyncingFromPostgres] = useState(false);
 
   const [logoutNotice, setLogoutNotice] = useState<string>('');
@@ -1245,27 +1246,27 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   useEffect(() => {
     const bootstrapApp = async () => {
       try {
-        const res = await fetch('/api/clinic-settings', { credentials: 'same-origin' });
-        if (res.ok) {
-          const settingsData = await res.json();
-          if (settingsData && settingsData.clinicName && settingsData.clinicName.trim().length > 0) {
-            setClinicSettings(prev => ({ ...prev, ...settingsData, isConfigured: true }));
-            setIsClinicConfigured(true);
-            localStorage.setItem('opd_clinic_configured', 'true');
-            if (settingsData.patientIdPrefix) {
-              setPatientIdPrefix(settingsData.patientIdPrefix);
+        try {
+          const res = await fetch('/api/clinic-settings', { credentials: 'same-origin' });
+          if (res.ok) {
+            const settingsData = await res.json();
+            if (settingsData && settingsData.clinicName && settingsData.clinicName.trim().length > 0) {
+              setClinicSettings(prev => ({ ...prev, ...settingsData, isConfigured: true }));
+              setIsClinicConfigured(true);
+              localStorage.setItem('opd_clinic_configured', 'true');
+              if (settingsData.patientIdPrefix) {
+                setPatientIdPrefix(settingsData.patientIdPrefix);
+              }
+            } else {
+              setIsClinicConfigured(false);
+              localStorage.removeItem('opd_clinic_configured');
             }
-          } else {
-            setIsClinicConfigured(false);
-            localStorage.removeItem('opd_clinic_configured');
           }
+        } catch (e) {
+          console.warn('Could not load clinic branding:', e);
         }
-      } catch (e) {
-        console.warn('Could not load clinic branding:', e);
-      }
 
-      await auth.authStateReady();
-      try {
+        await auth.authStateReady();
         const sessToken = await getActiveBearerToken();
         const sessHeaders: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
         if (sessToken) sessHeaders.Authorization = `Bearer ${sessToken}`;
@@ -1282,7 +1283,11 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
             if (sessData.idleTimeoutMs) setIdleTimeoutMs(sessData.idleTimeoutMs);
           }
         }
-      } catch {}
+      } catch (e) {
+        console.warn('Could not restore the existing session:', e);
+      } finally {
+        setIsAuthInitializing(false);
+      }
     };
     bootstrapApp();
   }, []);
@@ -4138,6 +4143,22 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     add_item: 'Add / Edit Stock',
     settings: 'Clinic Setup',
   };
+
+  if (isAuthInitializing) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground font-body">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-muted-foreground shadow-sm"
+        >
+          <RefreshCw className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+          <span>Restoring your session...</span>
+        </div>
+      </div>
+    );
+  }
 
   if (!isClinicConfigured) {
     return (
