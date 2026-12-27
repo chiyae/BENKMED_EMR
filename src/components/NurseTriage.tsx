@@ -123,7 +123,7 @@ export default function NurseTriage({
   onRecordVitals, 
   onSaveTriageDraft,
   onInitiateTriage,
-  recordedByName = 'Nurse Emily',
+  recordedByName = 'Not recorded',
   insuranceProviders = [],
   artClients = [],
   artVisits = [],
@@ -997,6 +997,7 @@ export default function NurseTriage({
             artVisits={artVisits}
             patients={patients}
             clinicSettings={clinicSettings}
+            recordedByName={recordedByName}
             onAddArtClient={onAddArtClient}
             onUpdateArtClient={onUpdateArtClient}
             onAddArtVisit={onAddArtVisit}
@@ -1014,6 +1015,7 @@ export default function NurseTriage({
           isLoadingData={isLoadingData}
           patients={patients}
           clinicSettings={clinicSettings}
+          recordedByName={recordedByName}
           onAddFpClient={onAddFpClient}
           onUpdateFpClient={onUpdateFpClient}
           onAddFpVisit={onAddFpVisit}

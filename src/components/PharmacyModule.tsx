@@ -631,7 +631,7 @@ export default function PharmacyModule({
       ],
       totalAmount: totalPrice,
       notes: `Dispensary replenishment request for ${item.name} (Bulk room empty).`,
-      issuedBy: currentUser?.name || 'Dispensary Pharmacist',
+      issuedBy: currentUser?.name || 'Not recorded',
       paymentTerms: preferredVendor?.paymentTerms || 'Net 30 Days'
     };
 
@@ -1888,7 +1888,7 @@ export default function PharmacyModule({
         prescription={printState?.rx || null}
         patient={printState ? getModalPatient(printState.rx) : null}
         clinicSettings={clinicSettings}
-        pharmacistName={currentUser?.name || 'Registered Pharmacist'}
+        pharmacistName={currentUser?.name || 'Not recorded'}
         currency={currency}
         initialFormat={printState?.format || 'voucher'}
       />

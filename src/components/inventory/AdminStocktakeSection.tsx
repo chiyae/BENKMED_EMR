@@ -24,91 +24,14 @@ import StocktakeReportModal from '../StocktakeReportModal';
 import { ListPagination } from '../ListPagination';
 import { ClinicSettings, InventoryItem, StocktakeRecord } from '../../types';
 import { toast } from '../../lib/toast';
-
-const DEFAULT_STOCKTAKES: StocktakeRecord[] = [
-  {
-    id: 'STK-001',
-    sessionId: 'STK-2026-07',
-    itemId: 'M-001',
-    itemCode: 'AMX500',
-    itemName: 'Amoxicillin 500mg',
-    category: 'Antibiotic',
-    unit: 'Capsules',
-    systemStock: 2000,
-    physicalCount: 2000,
-    varianceQty: 0,
-    costPrice: 20,
-    varianceValue: 0,
-    status: 'balanced',
-    conductedBy: 'Chief Pharmacist Chisomo',
-    timestamp: '2026-07-28T14:30:00-07:00',
-    reason: 'Routine Periodic Stocktake',
-    notes: 'Warehouse batch verified. Perfect match with ledger count.',
-  },
-  {
-    id: 'STK-002',
-    sessionId: 'STK-2026-07',
-    itemId: 'M-002',
-    itemCode: 'PARA500',
-    itemName: 'Paracetamol 500mg',
-    category: 'Analgesic',
-    unit: 'Tablets',
-    systemStock: 5050,
-    physicalCount: 5000,
-    varianceQty: -50,
-    costPrice: 3,
-    varianceValue: -150,
-    status: 'shortage',
-    conductedBy: 'Chief Pharmacist Chisomo',
-    timestamp: '2026-07-28T14:45:00-07:00',
-    reason: 'Damaged / Broken in Warehouse',
-    notes: 'One pack of 50 damaged during storage rearrangement and discarded.',
-  },
-  {
-    id: 'STK-003',
-    sessionId: 'STK-2026-07',
-    itemId: 'M-003',
-    itemCode: 'AML5',
-    itemName: 'Amlodipine 5mg',
-    category: 'Antihypertensive',
-    unit: 'Tablets',
-    systemStock: 790,
-    physicalCount: 800,
-    varianceQty: 10,
-    costPrice: 8,
-    varianceValue: 80,
-    status: 'surplus',
-    conductedBy: 'Chief Pharmacist Chisomo',
-    timestamp: '2026-07-28T15:00:00-07:00',
-    reason: 'Direct Supplier Sample Intake',
-    notes: 'Supplier rep added 10 bonus units not recorded on prior invoice.',
-  },
-  {
-    id: 'STK-004',
-    sessionId: 'STK-2026-07',
-    itemId: 'M-004',
-    itemCode: 'MET500',
-    itemName: 'Metformin 500mg',
-    category: 'Antidiabetic',
-    unit: 'Tablets',
-    systemStock: 1515,
-    physicalCount: 1500,
-    varianceQty: -15,
-    costPrice: 10,
-    varianceValue: -150,
-    status: 'shortage',
-    conductedBy: 'Chief Pharmacist Chisomo',
-    timestamp: '2026-07-28T15:15:00-07:00',
-    reason: 'Routine Periodic Stocktake',
-    notes: 'Slight strip packing shortfall verified during manual count.',
-  },
-];
+import { displayStaffName } from '../../utils/displayStaffName';
 
 interface AdminStocktakeSectionProps {
   inventory: InventoryItem[];
   currency: string;
   clinicSettings?: ClinicSettings;
   stocktakes?: StocktakeRecord[];
+  currentStaffName?: string;
   onSaveStocktakeRecords?: (records: StocktakeRecord[]) => Promise<boolean> | void;
   onUpdateStockQuantity?: (itemId: string, location: 'bulk' | 'dispensary', newQuantity: number, reason?: string) => void;
   onUpdateInventoryItem?: (updatedItem: InventoryItem) => void;
@@ -118,6 +41,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
   inventory,
   currency,
   clinicSettings,
+  currentStaffName,
   stocktakes: propStocktakes,
   onSaveStocktakeRecords,
   onUpdateStockQuantity,
@@ -130,10 +54,10 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
       try {
         return JSON.parse(saved);
       } catch {
-        return DEFAULT_STOCKTAKES;
+        return [];
       }
     }
-    return DEFAULT_STOCKTAKES;
+    return [];
   });
 
   const stocktakes = propStocktakes ?? localStocktakes;
@@ -147,7 +71,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
   const [isStocktakeModalOpen, setIsStocktakeModalOpen] = useState(false);
   const [stocktakeItem, setStocktakeItem] = useState<InventoryItem | null>(null);
   const [stocktakePhysicalCount, setStocktakePhysicalCount] = useState<number | string>('');
-  const [stocktakeAuditor, setStocktakeAuditor] = useState<string>('Chief Pharmacist Chisomo');
+  const [stocktakeAuditor, setStocktakeAuditor] = useState<string>(currentStaffName || '');
   const [stocktakeReason, setStocktakeReason] = useState<string>('Routine Periodic Stocktake');
   const [stocktakeNotes, setStocktakeNotes] = useState<string>('');
   const [stocktakeSuccessMsg, setStocktakeSuccessMsg] = useState<string>('');
@@ -157,7 +81,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
   const [sheetPhysicalCounts, setSheetPhysicalCounts] = useState<Record<string, string | number>>({});
   const [sheetReasons, setSheetReasons] = useState<Record<string, string>>({});
   const [sheetNotes, setSheetNotes] = useState<Record<string, string>>({});
-  const [sheetAuditor, setSheetAuditor] = useState<string>('Chief Pharmacist Chisomo');
+  const [sheetAuditor, setSheetAuditor] = useState<string>(currentStaffName || '');
   const [sheetSessionId, setSheetSessionId] = useState<string>(() => `STK-${new Date().toISOString().slice(0, 7)}`);
   const [sheetDefaultReason, setSheetDefaultReason] = useState<string>('Routine Periodic Stocktake');
   const [sheetSearch, setSheetSearch] = useState<string>('');
@@ -177,7 +101,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
     const targetItem = item || inventory[0] || null;
     setStocktakeItem(targetItem);
     setStocktakePhysicalCount(targetItem ? targetItem.bulkStock : 0);
-    setStocktakeAuditor('Chief Pharmacist Chisomo');
+    setStocktakeAuditor(currentStaffName || '');
     setStocktakeReason('Routine Periodic Stocktake');
     setStocktakeNotes('');
     setStocktakeSuccessMsg('');
@@ -208,7 +132,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
       costPrice: stocktakeItem.costPrice,
       varianceValue,
       status,
-      conductedBy: stocktakeAuditor || 'Chief Pharmacist Chisomo',
+      conductedBy: displayStaffName(stocktakeAuditor),
       timestamp: new Date().toISOString(),
       reason: stocktakeReason,
       notes: stocktakeNotes,
@@ -332,7 +256,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
         sessionId: sheetSessionId || `STK-${new Date().toISOString().slice(0, 7)}`,
         itemId: item.id, itemCode: item.code, itemName: item.name, category: item.category, unit: item.unit,
         systemStock, physicalCount, varianceQty, costPrice: item.costPrice, varianceValue, status,
-        conductedBy: sheetAuditor || 'Chief Pharmacist Chisomo',
+        conductedBy: displayStaffName(sheetAuditor),
         timestamp: new Date().toISOString(),
         reason, notes,
       });
@@ -570,7 +494,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
                   </div>
                   <div>
                     <label className="block text-[10px] font-mono font-bold text-[#686f94] dark:text-[#9ea5cc] uppercase mb-1">Auditor / Staff In-Charge</label>
-                    <input type="text" value={sheetAuditor} onChange={(e) => setSheetAuditor(e.target.value)} className="w-full px-3 py-1.5 text-xs rounded-xl border border-[#d9dcee] dark:border-[#2c3262] bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-[#e8eaf6] font-medium focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]" placeholder="Chief Pharmacist Chisomo" />
+                    <input type="text" value={sheetAuditor} onChange={(e) => setSheetAuditor(e.target.value)} className="w-full px-3 py-1.5 text-xs rounded-xl border border-[#d9dcee] dark:border-[#2c3262] bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-[#e8eaf6] font-medium focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]" placeholder="Staff member's name" />
                   </div>
                   <div>
                     <label className="block text-[10px] font-mono font-bold text-[#686f94] dark:text-[#9ea5cc] uppercase mb-1">Default Count Reason</label>
@@ -1004,7 +928,7 @@ export const AdminStocktakeSection: React.FC<AdminStocktakeSectionProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-xs font-semibold text-[#4a5072] dark:text-[#b4bad6] mb-1">Auditor / Conducted By</label>
-                      <input type="text" value={stocktakeAuditor} onChange={(e) => setStocktakeAuditor(e.target.value)} placeholder="e.g. Chief Pharmacist Chisomo" className="w-full h-9 px-2.5 text-xs rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]" required />
+                      <input type="text" value={stocktakeAuditor} onChange={(e) => setStocktakeAuditor(e.target.value)} placeholder="Staff member's name" className="w-full h-9 px-2.5 text-xs rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-[#f4f5fb] dark:bg-[#0b0e1f] text-[#1a1d33] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7c5cf0]" required />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#4a5072] dark:text-[#b4bad6] mb-1">Observation Notes (Optional)</label>

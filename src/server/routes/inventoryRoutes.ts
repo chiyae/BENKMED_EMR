@@ -197,7 +197,7 @@ export function createInventoryRouter(): Router {
             medications: updatedMeds,
             status: nextStatus,
             dispensedAt: timestamp,
-            dispensedBy: req.authUser.name || 'Registered Pharmacist',
+            dispensedBy: req.authUser.name || 'Not recorded',
           })
           .where(eq(schema.prescriptionsTable.id, prescriptionId))
           .returning();
@@ -450,7 +450,7 @@ export function createInventoryRouter(): Router {
             costPrice: (Number.isFinite(costPriceNum) ? costPriceNum : 0).toFixed(2),
             varianceValue: (Number.isFinite(varianceValueNum) ? varianceValueNum : 0).toFixed(2),
             status: String(rec.status || (varianceQty === 0 ? 'balanced' : varianceQty > 0 ? 'surplus' : 'shortage')),
-            conductedBy: req.authUser.name || String(rec.conductedBy || 'Staff'),
+            conductedBy: req.authUser.name || String(rec.conductedBy || 'Not recorded'),
             timestamp: String(rec.timestamp || new Date().toISOString()),
             reason: String(rec.reason || 'Routine Periodic Stocktake'),
             notes: rec.notes ? String(rec.notes) : null,

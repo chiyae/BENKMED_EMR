@@ -23,6 +23,7 @@ import FpClientEnrollmentPage from './FpClientEnrollmentPage';
 import FpReportsView from './FpReportsView';
 import FpClientPrintModal from './FpClientPrintModal';
 import { findFamilyPlanningInventoryItem } from '../utils/fpInventory';
+import { displayStaffName } from '../utils/displayStaffName';
 
 interface FamilyPlanningManagerProps {
   fpClients: FamilyPlanningClient[];
@@ -30,6 +31,7 @@ interface FamilyPlanningManagerProps {
   isLoadingData?: boolean;
   patients: Patient[];
   clinicSettings?: ClinicSettings;
+  recordedByName?: string;
   onAddFpClient: (client: Omit<FamilyPlanningClient, 'id'>) => void;
   onUpdateFpClient: (client: FamilyPlanningClient) => void;
   onAddFpVisit: (visit: Omit<FamilyPlanningVisit, 'id'>) => void;
@@ -540,6 +542,7 @@ export default function FamilyPlanningManager({
   isLoadingData = false,
   patients,
   clinicSettings,
+  recordedByName = 'Not recorded',
   onAddFpClient,
   onUpdateFpClient,
   onAddFpVisit,
@@ -970,7 +973,7 @@ export default function FamilyPlanningManager({
       billingAmount: quickTotal,
       paymentStatus: quickPaymentStatus,
       paymentMethod: quickPaymentStatus === 'exempted' ? 'Exempted' : quickPaymentMethod,
-      recordedBy: 'Nurse Grace (Family Planning)',
+      recordedBy: recordedByName,
       notes: isRemoval
         ? `LARC Removal procedure (${methodDef.shortName}) completed safely.`
         : `${typeLabelMap[quickVisitType]} · ${methodDef.shortName} (${qtyVal} ${methodDef.defaultUnit}).`
@@ -1141,7 +1144,7 @@ export default function FamilyPlanningManager({
       procedureFee: parsedFee,
       paymentStatus: visitPaymentStatus,
       paymentMethod: visitPaymentStatus === 'exempted' ? 'Exempted' : visitPaymentMethod,
-      recordedBy: 'Nurse Grace (Family Planning)',
+      recordedBy: recordedByName,
       notes:
         visitNotes ||
         (isRemoval
@@ -2563,7 +2566,7 @@ export default function FamilyPlanningManager({
                             {visit.larcAction === 'Removal (RV)' ? ' · RV (Removed)' : ''}
                           </div>
                           <span className="text-[11px] text-[#4a5072] dark:text-[#b4bad6]">
-                            By {visit.recordedBy}
+                            By {displayStaffName(visit.recordedBy)}
                           </span>
                         </div>
                         <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] font-mono flex items-center gap-3 flex-wrap">

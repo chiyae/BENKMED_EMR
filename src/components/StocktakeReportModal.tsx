@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileText, Printer, Download, X } from 'lucide-react';
 import { StocktakeRecord, ClinicSettings } from '../types';
+import { displayStaffName } from '../utils/displayStaffName';
 
 interface StocktakeReportModalProps {
   isOpen: boolean;
@@ -176,7 +177,7 @@ export default function StocktakeReportModal({
                       </td>
                       <td className="px-3 py-2 text-[11px]">
                         <div className="font-medium text-[#1a1d33] dark:text-[#e8eaf6] print:text-black">{rec.reason}</div>
-                        <div className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">By: {rec.conductedBy}</div>
+                        <div className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">By: {displayStaffName(rec.conductedBy)}</div>
                       </td>
                     </tr>
                   );
@@ -190,8 +191,8 @@ export default function StocktakeReportModal({
             <div className="space-y-10">
               <div className="border-b border-[#b9bfdc] dark:border-[#3a4180] print:border-slate-400 pb-1"></div>
               <div>
-                <div className="font-bold">Stock Auditor Signature</div>
-                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Chief Pharmacist Chisomo</div>
+                <div className="font-bold">Count verification</div>
+                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Signature &amp; date</div>
               </div>
             </div>
 
@@ -199,15 +200,15 @@ export default function StocktakeReportModal({
               <div className="border-b border-[#b9bfdc] dark:border-[#3a4180] print:border-slate-400 pb-1"></div>
               <div>
                 <div className="font-bold">Internal Audit Verification</div>
-                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Finance &amp; Compliance Officer</div>
+                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Signature &amp; date</div>
               </div>
             </div>
 
             <div className="space-y-10">
               <div className="border-b border-[#b9bfdc] dark:border-[#3a4180] print:border-slate-400 pb-1"></div>
               <div>
-                <div className="font-bold">Medical Director Approval</div>
-                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Hospital Superintendent</div>
+                <div className="font-bold">Approval Signature</div>
+                <div className="text-[11px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-500">Signature &amp; date</div>
               </div>
             </div>
           </div>

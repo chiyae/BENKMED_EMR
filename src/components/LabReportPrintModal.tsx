@@ -1,6 +1,7 @@
 import React from 'react';
 import { LabTest, Patient, ClinicSettings } from '../types';
 import { PrintHeader } from './ClinicLogo';
+import { displayStaffName } from '../utils/displayStaffName';
 import { 
   Printer, 
   X, 
@@ -18,7 +19,6 @@ interface LabReportPrintModalProps {
   labTest: LabTest | null;
   patient: Patient | null;
   clinicSettings?: ClinicSettings;
-  technicianName?: string;
 }
 
 export default function LabReportPrintModal({
@@ -26,8 +26,7 @@ export default function LabReportPrintModal({
   onClose,
   labTest,
   patient,
-  clinicSettings,
-  technicianName = 'Lab Scientist / Technician'
+  clinicSettings
 }: LabReportPrintModalProps) {
   if (!isOpen || !labTest || !patient) return null;
 
@@ -126,11 +125,11 @@ export default function LabReportPrintModal({
             </div>
             <div>
               <span className="text-slate-500 uppercase text-[9px] block">Ordered By</span>
-              <span className="text-black font-semibold block">{labTest.orderedBy}</span>
+              <span className="text-black font-semibold block">{displayStaffName(labTest.orderedBy)}</span>
             </div>
             <div>
               <span className="text-slate-500 uppercase text-[9px] block">Conducted / Verified By</span>
-              <span className="text-black font-semibold block">{labTest.conductedBy || technicianName}</span>
+              <span className="text-black font-semibold block">{displayStaffName(labTest.conductedBy)}</span>
             </div>
           </div>
 
@@ -204,9 +203,8 @@ export default function LabReportPrintModal({
           <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-2 gap-8 text-xs font-sans">
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">{labTest.conductedBy || technicianName}</p>
-              <p className="text-[11px] text-slate-600">Medical Laboratory Technologist / Scribe</p>
-              <p className="text-[10px] font-mono text-slate-400">LIS Verification Code: LIS-OK-{Date.now().toString().slice(-6)}</p>
+              <p className="mt-1 font-bold text-black">{displayStaffName(labTest.conductedBy)}</p>
+              <p className="text-[11px] text-slate-600">Performed by</p>
             </div>
             <div className="text-right">
               <div className="border border-dashed border-slate-400 h-16 w-32 ml-auto rounded flex items-center justify-center text-[9px] text-slate-400 uppercase font-mono">

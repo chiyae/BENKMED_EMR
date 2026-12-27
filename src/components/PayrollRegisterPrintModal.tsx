@@ -165,17 +165,17 @@ export default function PayrollRegisterPrintModal({
           <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-3 gap-6 text-xs font-sans">
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">Prepared By: Accounts Officer</p>
+              <p className="mt-1 font-bold text-black">Prepared By:</p>
               <p className="text-[10px] text-slate-500 font-mono">Date: {dateStr}</p>
             </div>
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">Reviewed By: Human Resources</p>
+              <p className="mt-1 font-bold text-black">Reviewed By:</p>
               <p className="text-[10px] text-slate-500 font-mono">Date: {dateStr}</p>
             </div>
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">Approved By: Medical Director</p>
+              <p className="mt-1 font-bold text-black">Approved By:</p>
               <p className="text-[10px] text-slate-500 font-mono">Official Clinic Stamp</p>
             </div>
           </div>
