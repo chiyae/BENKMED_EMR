@@ -55,6 +55,7 @@ import {
 import { resolveLabTestParameters } from './utils/labCatalog';
 import { findFamilyPlanningInventoryItem } from './utils/fpInventory';
 import { getArtAccessFee } from './utils/artBilling';
+import { displayStaffName } from './utils/displayStaffName';
 import { canUserAccessModule, getUserAllowedModules } from './utils/accessControl';
 
 
@@ -1409,7 +1410,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const newShift: CashierShift = {
       id: `SHF-${Date.now()}`,
       cashierId: currentUser?.id || 'CASHIER-1',
-      cashierName: currentUser?.name || 'Cashier',
+      cashierName: displayStaffName(currentUser?.name),
       openedAt: nowIso,
       openingFloat: Number(openingFloat) || 0,
       expectedCash: Number(openingFloat) || 0,
@@ -1627,7 +1628,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           status: 'ordered',
           orderedAt: timestamp,
           parameters: params,
-          orderedBy: 'Dr. Joseph',
+          orderedBy: displayStaffName(currentUser?.name),
           price: resolvedLabPrice
         });
 
@@ -1868,7 +1869,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       medications: [starterMed],
       prescribedAt: new Date().toISOString(),
       status: 'pending',
-      prescribedBy: 'Nurse Emily (ART Clinic)',
+      prescribedBy: displayStaffName(currentUser?.name),
       price: 0,
       instructions: 'Take 1 tablet every evening at bedtime. Ensure uninterrupted adherence and report any adverse drug reactions.'
     };
@@ -2081,7 +2082,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       medications: artMedications,
       prescribedAt: timestamp,
       status: 'pending',
-      prescribedBy: newVisit.recordedBy || 'Nurse Emily (ART Clinic)',
+      prescribedBy: displayStaffName(newVisit.recordedBy || currentUser?.name),
       price: 0,
       instructions: `Adherence: ${newVisit.adherencePercent || 98}%. Refill for ${tabs} tablets. Take once daily at bedtime.`
     };
@@ -2296,7 +2297,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         ],
         prescribedAt: new Date().toISOString(),
         status: 'pending',
-        prescribedBy: 'Nurse Grace (Family Planning)',
+        prescribedBy: displayStaffName(currentUser?.name),
         price: 0,
         instructions: `Family Planning enrollment. Method: ${newClient.currentMethod}. Client advised on proper use and follow-up schedule.`
       };
@@ -2596,7 +2597,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         ],
         prescribedAt: timestamp,
         status: 'pending',
-        prescribedBy: newVisit.recordedBy || 'Nurse Grace (Family Planning)',
+        prescribedBy: displayStaffName(newVisit.recordedBy || currentUser?.name),
         price: fpFee,
         instructions: `Family Planning visit: ${newVisit.methodGiven}. Quantity: ${qty}. Next visit: ${newVisit.nextVisitDate || 'As scheduled'}.`
       };
@@ -2845,7 +2846,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   ) => {
     const nextId = `V-${String(vitals.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-4)}`;
     const timestamp = new Date().toISOString();
-    const recordedBy = recordedVitals.recordedBy || currentUser?.name || 'Triage Nurse';
+    const recordedBy = displayStaffName(recordedVitals.recordedBy || currentUser?.name);
     const nextPatientStatus = options?.targetStatus || 'waiting_consult';
 
     const newVitalsRecord: Vitals = {
@@ -3064,14 +3065,14 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       department: original.department,
       notes: submission.notes,
       consultedAt: timestamp,
-      consultedBy: currentUser?.name || 'Clinician',
+      consultedBy: displayStaffName(currentUser?.name),
       labTestIds: original.labTestIds,
       prescriptionId: original.prescriptionId,
       price: 0,
       amendsConsultationId: original.id,
       amendmentReason: submission.amendmentReason?.trim(),
       amendedAt: timestamp,
-      amendedBy: currentUser?.name || 'Clinician',
+      amendedBy: displayStaffName(currentUser?.name),
     };
 
     setConsultations((previous) => [...previous, amendment]);
@@ -3102,7 +3103,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       status: 'ordered',
       orderedAt: timestamp,
       parameters: params,
-      orderedBy: currentUser?.name || 'Dr. Joseph',
+      orderedBy: displayStaffName(currentUser?.name),
       price: resolvedPrice
     };
 
@@ -3179,7 +3180,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       medications,
       prescribedAt: timestamp,
       status: 'pending',
-      prescribedBy: currentUser?.name || 'Dr. Joseph',
+      prescribedBy: displayStaffName(currentUser?.name),
       price
     };
 
@@ -3266,7 +3267,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       parameters,
       resultNotes,
       completedAt: timestamp,
-      conductedBy: currentUser?.name || 'Lab Tech Patrick'
+      conductedBy: displayStaffName(currentUser?.name)
     };
     const nextTests = labTests.map(t => t.id === testId ? updatedTest : t);
     setLabTests(nextTests);
@@ -3416,7 +3417,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const replacement = inventory.find(i => i.id === replacementInventoryId);
     if (!rx || !replacement) return;
 
-    const pharmacistName = currentUser?.name || 'Registered Pharmacist';
+    const pharmacistName = displayStaffName(currentUser?.name);
     const updatedMeds = rx.medications.map((med, idx) => {
       if (idx !== itemIndex) return med;
       const previousName = med.substitutedFrom || med.drugName;
@@ -3481,7 +3482,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       fromLocation: 'bulk',
       toLocation: 'dispensary',
       transferredAt: timestamp,
-      transferredBy: currentUser?.name || 'Pharmacist John',
+      transferredBy: displayStaffName(currentUser?.name),
       status: 'pending'
     };
 
@@ -4404,7 +4405,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 onRecordVitals={handleRecordVitals}
                 onSaveTriageDraft={handleSaveTriageDraft}
                 onInitiateTriage={handleInitiateTriage}
-                recordedByName={currentUser?.name || 'Triage Nurse'}
+                recordedByName={displayStaffName(currentUser?.name)}
                 insuranceProviders={insuranceProviders}
                 artClients={artClients}
                 artVisits={artVisits}
@@ -4436,6 +4437,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
                 inventory={inventory}
                 insuranceProviders={insuranceProviders}
                 onAddConsultation={handleAddConsultation}
+                currentUserName={currentUser?.name}
                 onCancelConsultationQueue={handleCancelConsultationQueue}
                 onAmendConsultation={handleAmendConsultation}
                 onAddLabOrder={handleAddLabOrder}
@@ -4535,6 +4537,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
             {currentRole === 'stock_manager' && (
               <InventoryManager
                 mode="stock"
+                currentUser={currentUser}
                 inventory={inventory}
                 transfers={transfers}
                 vendors={vendors}
@@ -4572,6 +4575,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
             {currentRole === 'admin' && (
               <InventoryManager 
                 mode="admin"
+                currentUser={currentUser}
                 inventory={inventory}
                 transfers={transfers}
                 vendors={vendors}

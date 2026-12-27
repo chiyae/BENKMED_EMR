@@ -126,6 +126,7 @@ interface InventoryManagerProps {
   onRecordBackup?: () => Promise<void> | void;
   stocktakes?: StocktakeRecord[];
   onSaveStocktakeRecords?: (records: StocktakeRecord[]) => Promise<boolean> | void;
+  currentUser?: StaffUser | null;
   initialSearchQuery?: string;
   activeTabProp?: 'dashboard' | 'patients' | 'inventory_list' | 'transfers' | 'procurement' | 'lpos' | 'vendors' | 'stocktake' | 'reports' | 'clinical_reports' | 'payroll' | 'expenses' | 'add_item' | 'settings';
   onActiveTabChange?: (tab: string) => void;
@@ -195,6 +196,7 @@ export default function InventoryManager({
   onRecordBackup,
   stocktakes,
   onSaveStocktakeRecords,
+  currentUser,
   initialSearchQuery,
   activeTabProp,
   onActiveTabChange,
@@ -1203,6 +1205,7 @@ const STOCK_TAB_KEYS: StockTabKey[] = ['inventory_list', 'transfers', 'procureme
               inventory={inventory}
               currency={currency}
               clinicSettings={clinicSettings}
+              currentStaffName={currentUser?.name}
               stocktakes={stocktakes}
               onSaveStocktakeRecords={onSaveStocktakeRecords}
               onUpdateStockQuantity={onUpdateStockQuantity}
@@ -1374,6 +1377,7 @@ const STOCK_TAB_KEYS: StockTabKey[] = ['inventory_list', 'transfers', 'procureme
                 lpos={lpos}
                 currency={currency}
                 clinicSettings={clinicSettings}
+                currentStaffName={currentUser?.name}
                 onAddVendor={onAddVendor}
                 onUpdateVendor={onUpdateVendor}
                 onUpdateVendorQuote={onUpdateVendorQuote}

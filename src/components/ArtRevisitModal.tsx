@@ -39,6 +39,7 @@ interface ArtRevisitModalProps {
   isOpen: boolean;
   onClose: () => void;
   client: ArtClient | null;
+  recordedByName?: string;
   artClients: ArtClient[];
   patients?: Patient[];
   inventory?: InventoryItem[];
@@ -54,6 +55,7 @@ export default function ArtRevisitModal({
   isOpen,
   onClose,
   client,
+  recordedByName = 'Not recorded',
   artClients,
   patients = [],
   inventory = [],
@@ -230,7 +232,7 @@ export default function ArtRevisitModal({
       adherenceCategory: adherenceInfo.status,
       monthsDispensed: Math.max(1, Math.round(supNum / 30)),
       bottlesDispensed: Math.max(1, Math.round(supNum / 30)),
-      recordedBy: 'Nurse Emily',
+      recordedBy: recordedByName,
       notes: notes.trim() || undefined
     };
 

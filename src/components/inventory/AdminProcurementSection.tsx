@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Button, Input, Select } from '../ui';
 import { ListPagination, sortAlphabetically } from '../ListPagination';
 import { computeCheapestVendorAssignments, getNextLpoSequenceStart } from '../../utils/procurementEngine';
+import { displayStaffName } from '../../utils/displayStaffName';
 import { toast } from '../../lib/toast';
 import {
   InventoryItem,
@@ -43,6 +44,7 @@ interface AdminProcurementSectionProps {
   lpos: LocalPurchaseOrder[];
   currency: string;
   clinicSettings?: ClinicSettings;
+  currentStaffName?: string;
   onAddVendor?: (vendor: Omit<Vendor, 'id'>) => Vendor | void;
   onUpdateVendor?: (vendor: Vendor) => void;
   onUpdateVendorQuote?: (quote: VendorPriceQuote) => void;
@@ -64,6 +66,7 @@ export default function AdminProcurementSection({
   lpos,
   currency,
   clinicSettings,
+  currentStaffName,
   onAddVendor,
   onUpdateVendor,
   onUpdateVendorQuote,
@@ -460,7 +463,7 @@ export default function AdminProcurementSection({
           items,
           totalAmount,
           notes: `Auto-generated procurement order based on lowest vendor pricing comparison.`,
-          issuedBy: 'Procurement Officer',
+          issuedBy: displayStaffName(currentStaffName),
           paymentTerms
         });
       });
@@ -2364,7 +2367,7 @@ export default function AdminProcurementSection({
                   </h4>
                   <div>Payment Terms: <strong>{selectedLpoForModal.paymentTerms || 'Net 30 Days'}</strong></div>
                   <div>Expected Delivery: <strong>{new Date(selectedLpoForModal.expectedDeliveryDate || Date.now()).toLocaleDateString('en-GB')}</strong></div>
-                  <div>Issued By: <strong>{selectedLpoForModal.issuedBy || 'Procurement Officer'}</strong></div>
+                  <div>Issued By: <strong>{displayStaffName(selectedLpoForModal.issuedBy)}</strong></div>
                   <div>Line Items: <strong>{selectedLpoForModal.items.length}</strong></div>
                 </div>
               </div>
@@ -2401,12 +2404,12 @@ export default function AdminProcurementSection({
 
                 <div className="grid grid-cols-2 gap-8 pt-6">
                   <div className="border-t border-gray-400 pt-1 text-center">
-                    <p className="font-bold text-gray-900 dark:text-slate-100">Procurement / Store Officer</p>
+                    <p className="font-bold text-gray-900 dark:text-slate-100">Authorized signature</p>
                     <p className="text-[10px] text-gray-400 font-mono dark:text-slate-500">Authorized Signature &amp; Stamp</p>
                   </div>
 
                   <div className="border-t border-gray-400 pt-1 text-center">
-                    <p className="font-bold text-gray-900 dark:text-slate-100">Medical Director / Finance Head</p>
+                    <p className="font-bold text-gray-900 dark:text-slate-100">Approval signature</p>
                     <p className="text-[10px] text-gray-400 font-mono dark:text-slate-500">Approval Signature</p>
                   </div>
                 </div>

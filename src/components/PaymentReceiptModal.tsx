@@ -34,7 +34,7 @@ export default function PaymentReceiptModal({
   patient,
   clinicSettings,
   currency = 'MWK',
-  cashierName = 'Cashier / Reception Desk',
+  cashierName = 'Not recorded',
   recentPaymentAmount,
   paymentMethod = 'Cash',
   paymentRefCode,

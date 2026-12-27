@@ -1,6 +1,7 @@
 import React from 'react';
 import { FamilyPlanningClient, FamilyPlanningVisit, Patient, ClinicSettings } from '../types';
 import { PrintHeader } from './ClinicLogo';
+import { displayStaffName } from '../utils/displayStaffName';
 import { 
   Printer, 
   X, 
@@ -138,7 +139,7 @@ export default function FpClientPrintModal({
                     <th className="p-2">BP / Weight</th>
                     <th className="p-2">Lot / Batch</th>
                     <th className="p-2">Next Appointment</th>
-                    <th className="p-2">Nurse / Officer</th>
+                    <th className="p-2">Recorded By</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-300 text-xs font-mono">
@@ -150,7 +151,7 @@ export default function FpClientPrintModal({
                       <td className="p-2">{v.bpSystolic ? `${v.bpSystolic}/${v.bpDiastolic}` : '-'} • {v.weightKg ? `${v.weightKg}kg` : '-'}</td>
                       <td className="p-2">{v.lotNumber || '-'}</td>
                       <td className="p-2 font-bold text-teal-900">{v.nextVisitDate}</td>
-                      <td className="p-2 text-[10px] text-slate-600">{v.recordedBy || 'FP Nurse'}</td>
+                      <td className="p-2 text-[10px] text-slate-600">{displayStaffName(v.recordedBy)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -172,8 +173,8 @@ export default function FpClientPrintModal({
           <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-2 gap-8 text-xs font-sans">
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">Family Planning Nurse In-Charge</p>
-              <p className="text-[11px] text-slate-600">Reproductive Health Department</p>
+              <p className="mt-1 font-bold text-black">Signature</p>
+              <p className="text-[11px] text-slate-600">Date</p>
             </div>
             <div className="text-right">
               <div className="border border-dashed border-slate-400 h-16 w-32 ml-auto rounded flex items-center justify-center text-[9px] text-slate-400 uppercase font-mono">

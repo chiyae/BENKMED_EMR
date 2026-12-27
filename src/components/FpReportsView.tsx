@@ -525,7 +525,7 @@ export default function FpReportsView({
           method: v.methodGiven,
           sideEffects: v.sideEffectsReported || ['Reported Discomfort'],
           management: mgmt,
-          recordedBy: v.recordedBy || 'FP Nurse'
+          recordedBy: v.recordedBy || 'Not recorded'
         });
       }
     });

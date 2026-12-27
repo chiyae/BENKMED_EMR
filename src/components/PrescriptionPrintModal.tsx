@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Patient, PrescriptionItem, ClinicSettings, Vitals, Consultation } from '../types';
 import { PrintHeader } from './ClinicLogo';
+import { displayStaffName } from '../utils/displayStaffName';
 import { 
   Printer, 
   X, 
@@ -47,8 +48,8 @@ export default function PrescriptionPrintModal({
   symptoms = '',
   historyOfPresentingComplaint = '',
   notes = '',
-  doctorName = 'Dr. Joseph Mwase',
-  doctorRole = 'Medical Doctor / Clinical Officer',
+  doctorName = '',
+  doctorRole = '',
   vitals,
   consultation,
   currency = 'MWK',
@@ -66,13 +67,13 @@ export default function PrescriptionPrintModal({
     d.setDate(d.getDate() + startingDays);
     return d.toISOString().slice(0, 10);
   });
-  const [sickReason, setSickReason] = useState<string>('Acute medical illness requiring rest and outpatient therapy.');
+  const [sickReason, setSickReason] = useState<string>('');
   const [fitForLightDuty, setFitForLightDuty] = useState<boolean>(false);
 
   // Referral note state
-  const [referralFacility, setReferralFacility] = useState<string>('Kamuzu Central Hospital / Specialist Clinic');
-  const [referralSpecialty, setReferralSpecialty] = useState<string>('Internal Medicine / General Surgery');
-  const [referralReason, setReferralReason] = useState<string>('Further specialized clinical workup and definitive management.');
+  const [referralFacility, setReferralFacility] = useState<string>('');
+  const [referralSpecialty, setReferralSpecialty] = useState<string>('');
+  const [referralReason, setReferralReason] = useState<string>('');
 
   if (!isOpen || !patient) return null;
 
@@ -515,9 +516,8 @@ export default function PrescriptionPrintModal({
           <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-2 gap-8 text-xs font-sans">
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">{doctorName}</p>
-              <p className="text-[11px] text-slate-600">{doctorRole}</p>
-              <p className="text-[10px] font-mono text-slate-400">Medical Council Reg: MCP-{Date.now().toString().slice(-5)}</p>
+              <p className="mt-1 font-bold text-black">{displayStaffName(doctorName)}</p>
+              {doctorRole && <p className="text-[11px] text-slate-600">{doctorRole}</p>}
             </div>
             <div className="text-right">
               <div className="border border-dashed border-slate-400 h-16 w-32 ml-auto rounded flex items-center justify-center text-[9px] text-slate-400 uppercase font-mono">

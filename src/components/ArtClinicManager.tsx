@@ -24,6 +24,7 @@ interface ArtClinicManagerProps {
   artVisits: ArtVisit[];
   patients: Patient[];
   clinicSettings?: ClinicSettings;
+  recordedByName?: string;
   onAddArtClient: (client: Omit<ArtClient, 'id'>) => void;
   onUpdateArtClient: (client: ArtClient) => void;
   onAddArtVisit: (visit: Omit<ArtVisit, 'id'>) => void;
@@ -39,6 +40,7 @@ export default function ArtClinicManager({
   artVisits,
   patients,
   clinicSettings,
+  recordedByName = 'Not recorded',
   onAddArtClient,
   onUpdateArtClient,
   onAddArtVisit,
@@ -229,7 +231,7 @@ export default function ArtClinicManager({
       adherenceCategory: quickClient.adherenceStatus ?? 'good',
       monthsDispensed: Math.max(1, Math.round(quickSupplyDays / 30)),
       bottlesDispensed: Math.max(1, Math.round(quickSupplyDays / 30)),
-      recordedBy: 'Nurse Emily'
+      recordedBy: recordedByName
     };
 
     onAddArtVisit(newVisit);
@@ -857,6 +859,7 @@ export default function ArtClinicManager({
           setSelectedClientForModal(null);
         }}
         client={selectedClientForModal}
+        recordedByName={recordedByName}
         artClients={artClients}
         patients={patients}
         inventory={inventory}

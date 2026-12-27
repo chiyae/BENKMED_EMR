@@ -5044,7 +5044,7 @@ export default function BillingFinance({
                 <p className="text-xs text-[#4a5072] dark:text-[#b4bad6] mt-0.5">
                   {activeShift
                     ? `${activeShift.cashierName} · Opened ${new Date(activeShift.openedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-                    : `Cashier: ${currentUser?.name || 'Staff Cashier'}`}
+                    : `Cashier: ${currentUser?.name || 'Not recorded'}`}
                 </p>
               </div>
               <button

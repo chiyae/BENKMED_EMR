@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArtClient, ArtVisit, ClinicSettings } from '../types';
 import { PrintHeader } from './ClinicLogo';
+import { displayStaffName } from '../utils/displayStaffName';
 import { Printer, X, Pill, Heart, Calendar, User, Activity, CheckCircle, FileText, FlaskConical, ShieldCheck } from 'lucide-react';
 
 interface ArtClientPrintModalProps {
@@ -247,7 +248,7 @@ export default function ArtClientPrintModal({
                       <td className="p-2">{v.weightKg ? `${v.weightKg}kg` : '—'} • {v.bpSystolic ? `${v.bpSystolic}/${v.bpDiastolic}` : '—'}</td>
                       <td className="p-2 font-bold text-emerald-800">{v.adherenceCategory ?? (v.adherencePercent ? `${v.adherencePercent}%` : 'Good (>95%)')}</td>
                       <td className="p-2 font-bold text-purple-900">{v.nextAppointmentDate}</td>
-                      <td className="p-2 text-[10px] text-slate-600">{v.recordedBy ?? 'Nurse'}</td>
+                      <td className="p-2 text-[10px] text-slate-600">{displayStaffName(v.recordedBy)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -269,8 +270,8 @@ export default function ArtClientPrintModal({
           <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-2 gap-8 text-xs font-sans">
             <div>
               <p className="border-b border-slate-400 pb-10"></p>
-              <p className="mt-1 font-bold text-black">{latestVisit?.recordedBy ?? 'ART Clinical Officer / Nurse'}</p>
-              <p className="text-[11px] text-slate-600">HIV / ART Clinic Supervisor</p>
+              <p className="mt-1 font-bold text-black">{displayStaffName(latestVisit?.recordedBy)}</p>
+              <p className="text-[11px] text-slate-600">Signature &amp; date</p>
             </div>
             <div className="text-right">
               <div className="border border-dashed border-slate-400 h-16 w-32 ml-auto rounded flex items-center justify-center text-[9px] text-slate-400 uppercase font-mono">

@@ -1609,12 +1609,12 @@ export default function ClinicalReportsView({
             {/* Signatures & Certification Footer */}
             <div className="pt-8 grid grid-cols-2 gap-8 text-xs border-t border-[#d9dcee] dark:border-[#2c3262] print:border-slate-400">
               <div>
-                <p className="font-bold text-[#1a1d33] dark:text-white print:text-black">Compiled by: Clinical Officer / Records In-Charge</p>
+                <p className="font-bold text-[#1a1d33] dark:text-white print:text-black">Compiled by:</p>
                 <div className="border-b border-[#b9bfdc] dark:border-[#3a4180] print:border-slate-500 mt-6 w-48"></div>
                 <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-600 font-mono mt-1">Signature & Date</p>
               </div>
               <div>
-                <p className="font-bold text-[#1a1d33] dark:text-white print:text-black">Approved by: Medical Superintendent / Director</p>
+                <p className="font-bold text-[#1a1d33] dark:text-white print:text-black">Approved by:</p>
                 <div className="border-b border-[#b9bfdc] dark:border-[#3a4180] print:border-slate-500 mt-6 w-48"></div>
                 <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] print:text-slate-600 font-mono mt-1">Official Facility Stamp & Date</p>
               </div>

@@ -161,7 +161,7 @@ export default function RoleHeader({
     return canUserAccessModule(currentUser, targetRole);
   };
 
-  const userInitials = (currentUser?.name || 'AD')
+  const userInitials = (currentUser?.name || 'Staff')
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -457,11 +457,11 @@ export default function RoleHeader({
             )}
             <div className="bg-[#f4f5fb] dark:bg-[#0b0e1f] p-3 rounded-[10px] flex items-center gap-3 border border-[#d9dcee] dark:border-[#2c3262]">
               <div className="w-8 h-8 bg-[#7c5cf0] rounded-full flex items-center justify-center text-white font-bold text-xs uppercase shadow-xs shrink-0">
-                {(currentUser?.name || 'AD').slice(0, 2).toUpperCase()}
+                {(currentUser?.name || 'Staff').slice(0, 2).toUpperCase()}
               </div>
               <div className="overflow-hidden">
-                <p className="text-xs font-bold text-[#1a1d33] dark:text-white truncate">{currentUser?.name || 'Dr. Sarah Chen'}</p>
-                <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] truncate">{currentUser?.department || 'Administrator (OPD)'}</p>
+                <p className="text-xs font-bold text-[#1a1d33] dark:text-white truncate">{currentUser?.name || 'Staff user'}</p>
+                <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] truncate">{currentUser?.department || 'Department not set'}</p>
               </div>
             </div>
           </div>

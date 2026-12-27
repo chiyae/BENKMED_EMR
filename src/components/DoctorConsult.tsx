@@ -34,6 +34,7 @@ interface DoctorConsultProps {
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
   onAddConsultation: (consultation: Omit<Consultation, 'id' | 'consultedAt'>) => void;
+  currentUserName?: string;
   onCancelConsultationQueue?: (patientId: string) => void;
   onAmendConsultation?: (original: Consultation, submission: ConsultationSubmission) => void;
   onAddLabOrder: (patientId: string, testName: string, price: number) => void;
@@ -62,6 +63,7 @@ export default function DoctorConsult({
   insuranceProviders = [],
   clinicSettings,
   onAddConsultation,
+  currentUserName,
   onCancelConsultationQueue,
   onAmendConsultation,
   onAddLabOrder,
@@ -731,7 +733,7 @@ export default function DoctorConsult({
                 sickOffDays: payload.sickOffDays,
                 department: 'OPD',
                 notes: payload.notes,
-                consultedBy: 'Dr. Joseph',
+                consultedBy: currentUserName || 'Not recorded',
                 labTestIds: [],
                 prescriptionId: rxId,
                 price: consultationFee,
@@ -1065,6 +1067,7 @@ export default function DoctorConsult({
           symptoms={printContextData.symptoms || printModalConsultation?.symptoms || ''}
           historyOfPresentingComplaint={printContextData.historyOfPresentingComplaint || printModalConsultation?.historyOfPresentingComplaint || ''}
           notes={printContextData.notes || printModalConsultation?.notes || ''}
+          doctorName={currentUserName || printModalConsultation?.consultedBy || ''}
           vitals={currentVitals || null}
           consultation={printModalConsultation}
           currency={currency}

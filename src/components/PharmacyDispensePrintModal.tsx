@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Prescription, Patient, ClinicSettings } from '../types';
 import { PrintHeader } from './ClinicLogo';
+import { displayStaffName } from '../utils/displayStaffName';
 import { 
   Printer, 
   X, 
@@ -30,7 +31,7 @@ export default function PharmacyDispensePrintModal({
   prescription,
   patient,
   clinicSettings,
-  pharmacistName = 'Registered Pharmacist',
+  pharmacistName = 'Not recorded',
   currency = 'MWK',
   initialFormat = 'voucher'
 }: PharmacyDispensePrintModalProps) {
@@ -149,7 +150,7 @@ export default function PharmacyDispensePrintModal({
                 </div>
                 <div>
                   <span className="text-slate-500 uppercase text-[9px] block">Prescribed By</span>
-                  <span className="text-black font-semibold block">{prescription.prescribedBy || 'Doctor'}</span>
+                  <span className="text-black font-semibold block">{displayStaffName(prescription.prescribedBy)}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 uppercase text-[9px] block">Dispensed By / Time</span>
@@ -216,8 +217,8 @@ export default function PharmacyDispensePrintModal({
               <div className="pt-8 border-t-2 border-slate-900 grid grid-cols-2 gap-8 text-xs font-sans">
                 <div>
                   <p className="border-b border-slate-400 pb-10"></p>
-                  <p className="mt-1 font-bold text-black">{pharmacistName}</p>
-                  <p className="text-[11px] text-slate-600">Dispensing Pharmacist / Pharmacy Technician</p>
+                  <p className="mt-1 font-bold text-black">{displayStaffName(pharmacistName)}</p>
+                  <p className="text-[11px] text-slate-600">Dispensed by</p>
                 </div>
                 <div>
                   <p className="border-b border-slate-400 pb-10"></p>
