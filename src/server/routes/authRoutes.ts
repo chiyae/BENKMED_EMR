@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import * as schema from '../../db/schema.ts';
 import { getRlsStatus, withRlsContext } from '../../db/rls.ts';
@@ -414,6 +414,29 @@ export function createAuthRouter(): Router {
       idleExpiresAt: req.idleExpiresAt,
       idleTimeoutMs: IDLE_TIMEOUT_MS,
     });
+  });
+
+  router.get('/api/auth/online-users', requireAuth, async (_req: AuthenticatedRequest, res) => {
+    try {
+      const now = new Date();
+      const onlineUsers = await db
+        .selectDistinct({ userId: schema.authSessionsTable.userId })
+        .from(schema.authSessionsTable)
+        .innerJoin(
+          schema.staffUsersTable,
+          eq(schema.staffUsersTable.id, schema.authSessionsTable.userId)
+        )
+        .where(and(
+          isNull(schema.authSessionsTable.revokedAt),
+          gt(schema.authSessionsTable.idleExpiresAt, now),
+          gt(schema.authSessionsTable.absoluteExpiresAt, now),
+          eq(schema.staffUsersTable.status, 'active')
+        ));
+      res.json({ success: true, onlineStaffIds: onlineUsers.map(({ userId }) => userId) });
+    } catch (err) {
+      console.error('Fetch online staff error:', err);
+      res.status(500).json({ success: false, error: 'Failed to load online staff status' });
+    }
   });
 
   router.post('/api/auth/logout', async (req: AuthenticatedRequest, res) => {

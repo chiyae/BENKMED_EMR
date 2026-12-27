@@ -27,6 +27,7 @@ import {
   Circle,
   AlertCircle
 } from 'lucide-react';
+import { apiFetch } from '../lib/api';
 
 interface DepartmentMessagingProps {
   currentRole: UserRole;
@@ -82,10 +83,55 @@ export default function DepartmentMessaging({
   const [searchQuery, setSearchQuery] = useState('');
   const [inputText, setInputText] = useState('');
   const [linkedPatientId, setLinkedPatientId] = useState<string>('');
+  const [onlineStaffIds, setOnlineStaffIds] = useState<Set<string>>(() => new Set());
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const currentUser = currentStaffUser || null;
+  const currentUserId = currentUser?.id;
+
+  useEffect(() => {
+    if (!currentUserId) {
+      setOnlineStaffIds(new Set());
+      return;
+    }
+
+    let isMounted = true;
+    let isFetching = false;
+    const refreshOnlineStaff = async () => {
+      if (isFetching) return;
+      isFetching = true;
+      try {
+        const response = await apiFetch('/api/auth/online-users');
+        if (!response.ok) {
+          throw new Error(`Online staff request failed (${response.status})`);
+        }
+        const data: unknown = await response.json();
+        if (
+          typeof data !== 'object' ||
+          data === null ||
+          !('onlineStaffIds' in data) ||
+          !Array.isArray(data.onlineStaffIds)
+        ) {
+          throw new Error('Online staff response was invalid');
+        }
+        const staffIds = data.onlineStaffIds.filter((id): id is string => typeof id === 'string');
+        if (isMounted) setOnlineStaffIds(new Set(staffIds));
+      } catch (error) {
+        console.error('Unable to refresh online staff status:', error);
+        if (isMounted) setOnlineStaffIds(new Set());
+      } finally {
+        isFetching = false;
+      }
+    };
+
+    void refreshOnlineStaff();
+    const intervalId = window.setInterval(() => void refreshOnlineStaff(), 15_000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [currentUserId]);
 
   // Active registered staff accounts (excluding current user from direct messaging list)
   const activeStaff = useMemo(() => {
@@ -342,6 +388,7 @@ export default function DepartmentMessaging({
                     const roleInfo = getRoleDetails(staff.role);
                     const RoleIcon = roleInfo.icon;
                     const unreadCount = getStaffUnreadCount(staff.id);
+                    const isOnline = onlineStaffIds.has(staff.id);
                     const initials = staff.name
                       .split(' ')
                       .map(p => p[0])
@@ -368,7 +415,14 @@ export default function DepartmentMessaging({
                             }`}>
                               {initials}
                             </div>
-                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#151a33]" />
+                            <span
+                              role="img"
+                              aria-label={isOnline ? 'Online' : 'Offline'}
+                              title={isOnline ? 'Online' : 'Offline'}
+                              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-[#151a33] ${
+                                isOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                              }`}
+                            />
                           </div>
 
                           <div className="truncate min-w-0">
