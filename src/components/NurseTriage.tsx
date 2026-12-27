@@ -53,7 +53,8 @@ import {
   Stethoscope,
   FlaskConical,
   ArrowRight,
-  RotateCcw
+  RotateCcw,
+  Trash2
 } from 'lucide-react';
 import FamilyPlanningManager from './FamilyPlanningManager';
 import PatientStickerModal from './PatientStickerModal';
@@ -83,6 +84,7 @@ interface NurseTriageProps {
   ) => void;
   onSaveTriageDraft?: (patientId: string, draft: TriageDraft) => void;
   onInitiateTriage: (patientId: string, options?: { destinationQueue?: DestinationQueue; visitType?: VisitType; priority?: VisitPriority }) => Patient | void;
+  onRemoveTriagePatient?: (patientId: string) => void;
   recordedByName?: string;
   insuranceProviders?: InsuranceProvider[];
   artClients?: ArtClient[];
@@ -123,6 +125,7 @@ export default function NurseTriage({
   onRecordVitals, 
   onSaveTriageDraft,
   onInitiateTriage,
+  onRemoveTriagePatient,
   recordedByName = 'Not recorded',
   insuranceProviders = [],
   artClients = [],
@@ -1896,6 +1899,80 @@ export default function NurseTriage({
 
           {/* Main 2-Column Workspace Grid */}
           <form onSubmit={handleVitalsSubmit} className="space-y-3.5">
+            <section className="bg-white dark:bg-slate-800 border border-[#d9dcee] dark:border-[#25325a] rounded-[14px] overflow-hidden">
+              <div className="px-4 py-3 flex items-center justify-between border-b border-[#d9dcee] dark:border-[#25325a]">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1a1d33] dark:text-white">Patients waiting for triage</h3>
+                  <p className="text-xs text-[#4a5072] dark:text-[#b4bad6]">
+                    Select a patient to record their vitals. Remove patients who should no longer be in this queue.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#ccfbf1] dark:bg-[#0d3a3a] px-2.5 py-1 text-xs font-semibold text-[#0f766e] dark:text-[#5eead4]">
+                  {triageQueue.length} waiting
+                </span>
+              </div>
+
+              {triageQueue.length > 0 ? (
+                <ul className="divide-y divide-[#d9dcee] dark:divide-[#25325a]">
+                  {triageQueue.map(patient => {
+                    const isSelected = patient.id === selectedPatientId;
+                    return (
+                      <li
+                        key={patient.id}
+                        className={`flex items-center gap-2 px-3 py-2 ${
+                          isSelected ? 'bg-[#f0fdfa] dark:bg-slate-700' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => setSelectedPatientId(patient.id)}
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[#f4f5fb] dark:hover:bg-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                        >
+                          <span className="w-8 h-8 shrink-0 rounded-full bg-[#ede9fe] dark:bg-slate-600 text-[#3b1fa8] dark:text-white flex items-center justify-center text-xs font-bold">
+                            {(patient.name || '?')[0].toUpperCase()}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="truncate text-xs font-bold text-[#1a1d33] dark:text-white">{patient.name}</span>
+                              <span className="font-mono text-[10px] text-[#4a5072] dark:text-[#cbd3e6]">{patient.id}</span>
+                              {patient.queueNumber && (
+                                <span className="font-mono text-[10px] font-semibold text-teal-700 dark:text-teal-300">{patient.queueNumber}</span>
+                              )}
+                              {patient.priority === 'urgent' && (
+                                <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-700 dark:bg-rose-950 dark:text-rose-300">Urgent</span>
+                              )}
+                            </span>
+                            <span className="block truncate text-[10px] text-[#4a5072] dark:text-[#b4bad6]">
+                              {patient.gender} · {patient.ageValue ?? patient.age} {patient.ageUnit === 'months' ? 'mos' : 'yrs'}
+                              {patient.phone ? ` · ${patient.phone}` : ''}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 text-[10px] font-semibold ${isSelected ? 'text-teal-700 dark:text-teal-300' : 'text-[#4a5072] dark:text-[#b4bad6]'}`}>
+                            {isSelected ? 'Selected' : 'Select'}
+                          </span>
+                        </button>
+                        {onRemoveTriagePatient && (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${patient.name} from triage queue`}
+                            title={`Remove ${patient.name} from triage queue`}
+                            onClick={() => onRemoveTriagePatient(patient.id)}
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="px-4 py-6 text-center text-xs text-[#4a5072] dark:text-[#b4bad6]">
+                  No patients are currently waiting for triage.
+                </p>
+              )}
+            </section>
             <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-3.5 items-stretch">
               {/* LEFT COLUMN: Awaiting Vitals + Vital Signs + Medicines Currently In Use */}
               <div className="flex flex-col gap-3.5 min-w-0">
@@ -1973,32 +2050,6 @@ export default function NurseTriage({
                         </button>
                       </div>
 
-                      {triageQueue.length > 1 && (
-                        <div className="pt-2.5 border-t border-[#d9dcee]/70 dark:border-[#25325a] flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono text-[#4a5072] dark:text-[#7f8bb0] mr-1">
-                            Queue:
-                          </span>
-                          {triageQueue.map(p => {
-                            const active = p.id === currentSelectedPatient.id;
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => setSelectedPatientId(p.id)}
-                                className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                  active
-                                    ? 'bg-[#14b8a6] border-[#14b8a6] text-[#04201d]'
-                                    : 'bg-[#f4f5fb] dark:bg-[#0a0e26] border-[#d9dcee] dark:border-[#2b3764] text-[#4a5072] dark:text-[#cbd3e6] hover:border-[#14b8a6]'
-                                }`}
-                              >
-                                {p.queueNumber ? `${p.queueNumber} · ` : ''}
-                                {p.name}
-                                {p.priority === 'urgent' ? ' • Urgent' : ''}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="py-6 text-center text-[#6b779a] dark:text-[#8a96b8] space-y-2.5">
