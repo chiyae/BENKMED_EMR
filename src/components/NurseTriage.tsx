@@ -270,6 +270,8 @@ export default function NurseTriage({
   const [newMedFreq, setNewMedFreq] = useState('');
 
   const [triageFeedback, setTriageFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isTriageQueueExpanded, setIsTriageQueueExpanded] = useState(true);
+  const vitalsEntryRef = React.useRef<HTMLElement | null>(null);
 
   // Queues (urgent patients surface to top of triage queue)
   const triageQueue = useMemo(() => {
@@ -293,6 +295,17 @@ export default function NurseTriage({
       }
     }
   }, [activeTab, triageQueue, selectedPatientId]);
+
+  const selectTriagePatient = (patientId: string) => {
+    setSelectedPatientId(patientId);
+    setIsTriageQueueExpanded(false);
+    window.requestAnimationFrame(() => {
+      vitalsEntryRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  };
 
   // Hydrate Vitals & Screening state whenever selectedPatientId changes (draft -> prior patient record -> blank)
   useEffect(() => {
@@ -1838,7 +1851,7 @@ export default function NurseTriage({
                               if (!isAlreadyInQueue) {
                                 onInitiateTriage(patient.id);
                               }
-                              setSelectedPatientId(patient.id);
+                              selectTriagePatient(patient.id);
                               setSubmittedSearchQuery('');
                               setExistingSearchQuery('');
                             }}
@@ -1912,7 +1925,7 @@ export default function NurseTriage({
                 </span>
               </div>
 
-              {triageQueue.length > 0 ? (
+              {triageQueue.length > 0 && isTriageQueueExpanded ? (
                 <ul className="divide-y divide-[#d9dcee] dark:divide-[#25325a]">
                   {triageQueue.map(patient => {
                     const isSelected = patient.id === selectedPatientId;
@@ -1926,7 +1939,7 @@ export default function NurseTriage({
                         <button
                           type="button"
                           aria-pressed={isSelected}
-                          onClick={() => setSelectedPatientId(patient.id)}
+                          onClick={() => selectTriagePatient(patient.id)}
                           className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[#f4f5fb] dark:hover:bg-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                         >
                           <span className="w-8 h-8 shrink-0 rounded-full bg-[#ede9fe] dark:bg-slate-600 text-[#3b1fa8] dark:text-white flex items-center justify-center text-xs font-bold">
@@ -1967,6 +1980,28 @@ export default function NurseTriage({
                     );
                   })}
                 </ul>
+              ) : triageQueue.length > 0 && currentSelectedPatient ? (
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-[#1a1d33] dark:text-white">
+                      Selected: {currentSelectedPatient.name}
+                    </p>
+                    <p className="truncate font-mono text-[10px] text-[#4a5072] dark:text-[#b4bad6]">
+                      {currentSelectedPatient.id}
+                      {currentSelectedPatient.queueNumber ? ` · ${currentSelectedPatient.queueNumber}` : ''}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsTriageQueueExpanded(true)}
+                    className="shrink-0"
+                  >
+                    <Users className="mr-1.5 h-3.5 w-3.5" />
+                    Change patient
+                  </Button>
+                </div>
               ) : (
                 <p className="px-4 py-6 text-center text-xs text-[#4a5072] dark:text-[#b4bad6]">
                   No patients are currently waiting for triage.
@@ -2068,7 +2103,7 @@ export default function NurseTriage({
                 </section>
 
                 {/* 2. Vital signs Card */}
-                <section className="bg-white dark:bg-[#121a3a] border border-[#d9dcee] dark:border-[#25325a] rounded-[14px] px-[18px] py-4 flex flex-col">
+                <section ref={vitalsEntryRef} className="bg-white dark:bg-[#121a3a] border border-[#d9dcee] dark:border-[#25325a] rounded-[14px] px-[18px] py-4 flex flex-col scroll-mt-4">
                   <div className="flex items-center gap-2 pb-2.5 mb-3 border-b border-[#d9dcee] dark:border-[#25325a] text-[13px] font-bold tracking-[0.03em] uppercase text-[#1a1d33] dark:text-white">
                     <Activity className="w-4 h-4 text-[#0d9488] dark:text-[#2dd4bf]" />
                     <span>Vital signs</span>
