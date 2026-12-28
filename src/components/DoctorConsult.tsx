@@ -33,12 +33,14 @@ interface DoctorConsultProps {
   inventory: InventoryItem[];
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
-  onAddConsultation: (consultation: Omit<Consultation, 'id' | 'consultedAt'>) => void;
+  onAddConsultation: (
+    consultation: Omit<Consultation, 'id' | 'consultedAt'>,
+    prescribedDrugs?: PrescriptionItem[]
+  ) => void;
   currentUserName?: string;
   onCancelConsultationQueue?: (patientId: string) => void;
   onAmendConsultation?: (original: Consultation, submission: ConsultationSubmission) => void;
   onAddLabOrder: (patientId: string, testName: string, price: number) => void;
-  onAddPrescription: (patientId: string, medications: PrescriptionItem[], price: number) => string; // returns Rx ID
   symptomsList?: string[];
   diagnosesList?: string[];
   consultationDrafts?: ConsultationDraft[];
@@ -67,7 +69,6 @@ export default function DoctorConsult({
   onCancelConsultationQueue,
   onAmendConsultation,
   onAddLabOrder,
-  onAddPrescription,
   symptomsList = [],
   diagnosesList = [],
   consultationDrafts = [],
@@ -712,15 +713,6 @@ export default function DoctorConsult({
                 });
               }
             } else {
-              let rxId: string | undefined = undefined;
-              if (payload.prescribedDrugs.length > 0) {
-                const rxPrice = payload.prescribedDrugs.reduce((sum, current) => {
-                  const invItem = inventory.find(i => i.id === current.drugId);
-                  return sum + (invItem ? invItem.unitPrice * current.qtyPrescribed : 0);
-                }, 0);
-                rxId = onAddPrescription(currentPatient.id, payload.prescribedDrugs, rxPrice);
-              }
-
               onAddConsultation({
                 patientId: currentPatient.id,
                 vitalsId: currentVitals?.id,
@@ -735,9 +727,8 @@ export default function DoctorConsult({
                 notes: payload.notes,
                 consultedBy: currentUserName || 'Not recorded',
                 labTestIds: [],
-                prescriptionId: rxId,
                 price: consultationFee,
-              });
+              }, payload.prescribedDrugs);
 
               onClearConsultationDraft?.(currentPatient.id);
             }
