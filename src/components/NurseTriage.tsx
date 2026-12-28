@@ -957,7 +957,7 @@ export default function NurseTriage({
           }`}
         >
           <Search className="w-4 h-4" />
-          <span>Search Clients</span>
+          <span>Triage Queue</span>
         </button>
         <button
           onClick={() => { setActiveTab('completed_vitals'); setSelectedPatientId(null); }}
@@ -1734,7 +1734,7 @@ export default function NurseTriage({
               <div className="flex items-center gap-2 shrink-0">
                 <Search className="w-4 h-4 text-[#0d9488] dark:text-[#2dd4bf]" />
                 <h3 className="font-bold text-[#1a1d33] dark:text-[#e8ecf6] text-[12px] uppercase tracking-[0.04em]">
-                  Search Clients
+                  Find a patient
                 </h3>
               </div>
 
@@ -1776,7 +1776,7 @@ export default function NurseTriage({
                   className="h-[36px] px-3.5 rounded-[9px] bg-[#14b8a6] hover:bg-[#0d9488] text-[#04201d] font-semibold text-[13px] flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   <Search className="w-3.5 h-3.5" />
-                  <span>Find Patient</span>
+                  <span>Search patients</span>
                 </button>
 
                 <button
@@ -1785,7 +1785,7 @@ export default function NurseTriage({
                   className="h-[36px] px-3.5 rounded-[9px] bg-[#ede9fe] hover:bg-[#ddd6fe] dark:bg-[#1d1a4d] dark:hover:bg-[#272266] text-[#3b1fa8] dark:text-[#ddd6fe] font-semibold text-[13px] border border-[#c4b5fd] dark:border-[#4c3fa3] flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span>View All Patients</span>
+                  <span>Patient directory</span>
                 </button>
               </div>
             </div>
@@ -1861,7 +1861,7 @@ export default function NurseTriage({
                                 : 'bg-[#14b8a6] hover:bg-[#0d9488] text-[#04201d]'
                             }`}
                           >
-                            {isAlreadyInQueue ? 'Select for Vitals' : 'Initiate Triage'}
+                            {isAlreadyInQueue ? 'Select for Vitals' : 'Check in for triage'}
                           </button>
                         </div>
                       </div>
