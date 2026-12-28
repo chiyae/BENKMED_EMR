@@ -428,6 +428,8 @@ export interface InvoiceItem {
   type: 'registration' | 'consultation' | 'lab' | 'pharmacy' | 'procedures' | 'other';
   price: number; // Final charged unit price
   qty: number;
+  prescriptionId?: string;
+  prescriptionItemIndex?: number;
   basePrice?: number; // Base cash price before tariff adjustment
   tariffAdjustment?: number; // Price difference or percentage adjustment
   insuranceCoveredAmount?: number; // Portion covered by insurer

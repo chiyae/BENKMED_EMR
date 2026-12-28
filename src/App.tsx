@@ -1801,7 +1801,6 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     // Check if patient exists in master patients list; if not, add them
     const patId = newClient.patientId || `P-${nowMs.toString().slice(-4)}`;
     const existingPatient = patients.find(p => p.id === patId || p.name.toLowerCase() === newClient.patientName.toLowerCase());
-    
     if (!existingPatient) {
       const newPat: Patient = {
         id: patId,
@@ -1878,6 +1877,32 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       method: 'POST',
       body: JSON.stringify(artPrescription)
     }, 'save ART prescription');
+    const artPrescriptionInvoice: Invoice = {
+      id: `INV-${artRxId}`,
+      patientId: existingPatient ? existingPatient.id : patId,
+      patientName: newClient.patientName,
+      department: 'art',
+      items: artPrescription.medications.map((med, index) => ({
+        id: `ITEM-${artRxId}-${index}`,
+        description: `${med.drugName} - ${med.qtyPrescribed} units (ART program supply)`,
+        type: 'pharmacy',
+        price: 0,
+        qty: med.qtyPrescribed,
+        prescriptionId: artRxId,
+        prescriptionItemIndex: index
+      })),
+      totalAmount: 0,
+      paidAmount: 0,
+      status: 'paid',
+      createdAt: artPrescription.prescribedAt,
+      insuranceProviderId: 'INS-CASH',
+      claimStatus: 'not_applicable'
+    };
+    setInvoices(prev => [artPrescriptionInvoice, ...prev]);
+    trackedSync('/api/entity/invoices', {
+      method: 'POST',
+      body: JSON.stringify(artPrescriptionInvoice)
+    }, 'record zero-charge ART prescription');
   };
 
   const handleUpdateArtClient = (updatedClient: ArtClient) => {
@@ -1969,45 +1994,12 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }, 'update ART patient queue');
     }
 
-    const invoiceId = `INV-ART-${nowMs.toString().slice(-4)}`;
-    if (fee > 0) {
-      const artInvoice: Invoice = {
-        id: invoiceId,
-        patientId: existingPatient ? existingPatient.id : patId,
-        patientName: newVisit.patientName,
-        department: 'art',
-        items: [
-          {
-            id: `ITEM-ART-ACCESS-${nowMs}`,
-            description: 'ART Access Fee',
-            type: 'consultation',
-            price: fee,
-            qty: 1,
-            basePrice: fee
-          }
-        ],
-        totalAmount: fee,
-        paidAmount: isPaid ? fee : 0,
-        status: isPaid ? 'paid' : 'unpaid',
-        createdAt: timestamp,
-        paidAt: isPaid ? timestamp : undefined,
-        paymentMethod: newVisit.paymentMethod || 'Cash',
-        insuranceProviderId: isInsurance ? 'INS-001' : 'INS-CASH',
-        claimStatus: isInsurance ? 'pending' : 'not_applicable'
-      };
-
-      setInvoices(prev => [artInvoice, ...prev]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(artInvoice)
-      }, 'save ART access fee invoice');
-    }
-
     // Create the ART Prescription for Pharmacy Dispensation
-    const artRxId = `RX-ART-${nowMs.toString().slice(-4)}`;
     const rCode = (newVisit.regimenCode || '15A').toUpperCase();
     const tabs = newVisit.tabletsSupplied || 90;
     const cptQty = newVisit.cotrimoxazoleQty || (newVisit.cptDispensed ? 90 : 0);
+    const invoiceId = `INV-ART-${nowMs.toString().slice(-4)}`;
+    const artRxId = `RX-ART-${nowMs.toString().slice(-4)}`;
 
     const matchedArv = inventory.find(i =>
       i.category === 'Antiretroviral' && (
@@ -2072,6 +2064,49 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       });
     }
 
+    const artPrescriptionItems: InvoiceItem[] = artMedications.map((med, index) => ({
+      id: `ITEM-${artRxId}-${index}`,
+      description: `${med.drugName} - ${med.qtyPrescribed} units (ART program supply)`,
+      type: 'pharmacy',
+      price: 0,
+      qty: med.qtyPrescribed,
+      prescriptionId: artRxId,
+      prescriptionItemIndex: index
+    }));
+    const artInvoiceItems: InvoiceItem[] = [
+      ...(fee > 0
+        ? [{
+            id: `ITEM-ART-ACCESS-${nowMs}`,
+            description: 'ART Access Fee',
+            type: 'consultation' as const,
+            price: fee,
+            qty: 1,
+            basePrice: fee
+          }]
+        : []),
+      ...artPrescriptionItems
+    ];
+    const artInvoice: Invoice = {
+      id: invoiceId,
+      patientId: existingPatient ? existingPatient.id : patId,
+      patientName: newVisit.patientName,
+      department: 'art',
+      items: artInvoiceItems,
+      totalAmount: fee,
+      paidAmount: isPaid ? fee : 0,
+      status: fee <= 0 || isPaid ? 'paid' : 'unpaid',
+      createdAt: timestamp,
+      paidAt: isPaid && fee > 0 ? timestamp : undefined,
+      paymentMethod: newVisit.paymentMethod || 'Cash',
+      insuranceProviderId: isInsurance ? 'INS-001' : 'INS-CASH',
+      claimStatus: isInsurance ? 'pending' : 'not_applicable'
+    };
+    setInvoices(prev => [artInvoice, ...prev]);
+    trackedSync('/api/entity/invoices', {
+      method: 'POST',
+      body: JSON.stringify(artInvoice)
+    }, fee > 0 ? 'save ART access fee invoice' : 'record zero-charge ART visit prescription');
+
     const artPrescription: Prescription = {
       id: artRxId,
       patientId: existingPatient ? existingPatient.id : patId,
@@ -2117,6 +2152,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const nowMs = Date.now();
     const isRemovalReg = newClient.larcAction === 'Removal (RV)' || (newClient.currentMethod || '').toLowerCase().includes('removed');
     const enrollmentPatientStatus: Patient['status'] = isRemovalReg ? 'waiting_fp' : 'waiting_pharmacy';
+    const fpRxId = !isRemovalReg ? `RX-FP-${nowMs.toString().slice(-4)}` : undefined;
     const client: FamilyPlanningClient = {
       ...newClient,
       id: `FP-C-${String(nextNum).padStart(3, '0')}`
@@ -2159,7 +2195,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
 
     // Automatically create FP Prescription for pharmacy dispensing (if not a removal)
     if (!isRemovalReg) {
-      const fpRxId = `RX-FP-${nowMs.toString().slice(-4)}`;
+      const prescriptionId = fpRxId!;
       const mLower = (newClient.currentMethod || '').toLowerCase();
 
       // Look up matching Contraceptive item in inventory
@@ -2279,7 +2315,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }
 
       const fpPrescription: Prescription = {
-        id: fpRxId,
+        id: prescriptionId,
         patientId: existingPatient ? existingPatient.id : patId,
         patientName: newClient.patientName,
         department: 'fp',
@@ -2306,6 +2342,32 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         method: 'POST',
         body: JSON.stringify(fpPrescription)
       }, 'save FP enrollment prescription');
+      const fpPrescriptionInvoice: Invoice = {
+        id: `INV-${prescriptionId}`,
+        patientId: existingPatient ? existingPatient.id : patId,
+        patientName: newClient.patientName,
+        department: 'fp',
+        items: fpPrescription.medications.map((med, index) => ({
+          id: `ITEM-${prescriptionId}-${index}`,
+          description: `${med.drugName} - ${med.qtyPrescribed} units (Family Planning program supply)`,
+          type: 'pharmacy',
+          price: 0,
+          qty: med.qtyPrescribed,
+          prescriptionId,
+          prescriptionItemIndex: index
+        })),
+        totalAmount: 0,
+        paidAmount: 0,
+        status: 'paid',
+        createdAt: fpPrescription.prescribedAt,
+        insuranceProviderId: 'INS-CASH',
+        claimStatus: 'not_applicable'
+      };
+      setInvoices(prev => [fpPrescriptionInvoice, ...prev]);
+      trackedSync('/api/entity/invoices', {
+        method: 'POST',
+        body: JSON.stringify(fpPrescriptionInvoice)
+      }, 'record zero-charge FP enrollment prescription');
     }
   };
 
@@ -2406,6 +2468,9 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }
 
     const fpFee = newVisit.billingAmount ?? newVisit.feeCharged ?? defaultFpFee;
+    const shouldCreatePrescription =
+      !isRemovalVisit && (newVisit.quantityDispensed > 0 || !mLower.includes('removed'));
+    const fpRxId = shouldCreatePrescription ? `RX-FP-${nowMs.toString().slice(-4)}` : undefined;
 
     // Automatically generate an invoice for Family Planning Visit (when fee > 0 or non-exempt)
     const invoiceId = `INV-FP-${nowMs.toString().slice(-4)}`;
@@ -2432,7 +2497,20 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           type: 'procedures',
           price: newVisit.procedureFee || 0,
           qty: 1,
-          basePrice: newVisit.procedureFee || 0
+          basePrice: newVisit.procedureFee || 0,
+          prescriptionId: fpRxId,
+          prescriptionItemIndex: fpRxId ? 0 : undefined
+        });
+      }
+      if (fpRxId && !invoiceItems.some(item => item.prescriptionId === fpRxId)) {
+        invoiceItems.push({
+          id: `ITEM-FP-RX-${nowMs}`,
+          description: `Family Planning program supply: ${newVisit.methodGiven}`,
+          type: 'pharmacy',
+          price: 0,
+          qty: newVisit.quantityDispensed || 1,
+          prescriptionId: fpRxId,
+          prescriptionItemIndex: 0
         });
       }
     } else {
@@ -2442,7 +2520,9 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         type: 'procedures',
         price: fpFee,
         qty: 1,
-        basePrice: fpFee
+        basePrice: fpFee,
+        prescriptionId: fpRxId,
+        prescriptionItemIndex: fpRxId ? 0 : undefined
       });
     }
 
@@ -2475,8 +2555,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }, 'save FP visit invoice');
 
     // Create the Family Planning Prescription for Pharmacy Dispensation ONLY if not a removal procedure
-    if (!isRemovalVisit && (newVisit.quantityDispensed > 0 || !mLower.includes('removed'))) {
-      const fpRxId = `RX-FP-${nowMs.toString().slice(-4)}`;
+    if (fpRxId) {
+      const prescriptionId = fpRxId!;
       const qty = newVisit.quantityDispensed || 1;
       let fpDrugId = 'M-FP-001';
       let fpDrugName = 'Sayana Press (Subcutaneous DMPA 104mg Uniject)';
@@ -2578,7 +2658,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       }
 
       const fpPrescription: Prescription = {
-        id: fpRxId,
+        id: prescriptionId,
         patientId: existingPatient ? existingPatient.id : patId,
         patientName: newVisit.patientName,
         department: 'fp',
@@ -3235,38 +3315,24 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         description: `${med.drugName} - ${med.qtyPrescribed} units`,
         type: 'pharmacy',
         price: resolvedUnitPrice,
-        qty: med.qtyPrescribed
+        qty: med.qtyPrescribed,
+        prescriptionId: nextId,
+        prescriptionItemIndex: index,
+        patientCopayAmount: calculateCopayAndClaim(resolvedUnitPrice, provider).copayAmount
       };
     });
 
-    const existingInv = invoices.find(inv => inv.patientId === patientId && (inv.status === 'unpaid' || inv.status === 'partial'));
-    if (existingInv) {
-      const updatedItems = [...existingInv.items, ...rxInvoiceItems];
-      const updatedTotal = existingInv.totalAmount + rxTotal;
-      const split = calculateCopayAndClaim(updatedTotal, provider);
-      const updatedInv: Invoice = {
-        ...existingInv,
-        items: updatedItems,
-        totalAmount: updatedTotal,
-        insuranceClaimAmount: split.claimAmount,
-        patientCopayAmount: split.copayAmount
-      };
-      setInvoices(prev => prev.map(inv => inv.id === existingInv.id ? updatedInv : inv));
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(updatedInv)
-      }, 'update prescription invoice');
-    } else if (patient && rxTotal > 0) {
+    if (patient) {
       const split = calculateCopayAndClaim(rxTotal, provider);
       const newInv: Invoice = {
-        id: `INV-${Date.now().toString().slice(-6)}`,
+        id: `INV-${nextId}`,
         patientId,
         patientName: patient.name,
         department: 'opd',
         items: rxInvoiceItems,
         totalAmount: rxTotal,
         paidAmount: 0,
-        status: 'unpaid',
+        status: rxTotal > 0 ? 'unpaid' : 'paid',
         createdAt: timestamp,
         insuranceProviderId: patient.insuranceProviderId,
         insuranceProviderName: provider?.name,
@@ -3481,6 +3547,70 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       method: 'POST',
       body: JSON.stringify(updatedRx)
     }, 'substitute prescription medication');
+
+    const linkedInvoice = invoices.find(invoice =>
+      invoice.patientId === rx.patientId &&
+      invoice.items.some(item =>
+        item.prescriptionId === prescriptionId &&
+        item.prescriptionItemIndex === itemIndex &&
+        item.type === 'pharmacy'
+      )
+    );
+    if (linkedInvoice) {
+      const invoiceItem = linkedInvoice.items.find(item =>
+        item.prescriptionId === prescriptionId &&
+        item.prescriptionItemIndex === itemIndex &&
+        item.type === 'pharmacy'
+      );
+      if (invoiceItem && invoiceItem.price > 0) {
+        const provider = insuranceProviders.find(p => p.id === linkedInvoice.insuranceProviderId);
+        const updatedUnitPrice = resolveItemTariffPrice(
+          replacement.unitPrice,
+          replacement.code,
+          provider,
+          replacement.customTariffs
+        ).price;
+        const updatedItems = linkedInvoice.items.map(item =>
+          item.id === invoiceItem.id
+            ? {
+                ...item,
+                description: `${replacement.name} - ${updatedMeds[itemIndex].qtyPrescribed} units`,
+                price: updatedUnitPrice,
+                qty: updatedMeds[itemIndex].qtyPrescribed,
+                patientCopayAmount: calculateCopayAndClaim(updatedUnitPrice, provider).copayAmount
+              }
+            : item
+        );
+        const updatedTotal = updatedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+        const split = calculateCopayAndClaim(updatedTotal, provider);
+        const remainsDeferred =
+          linkedInvoice.status === 'deferred' &&
+          updatedTotal === linkedInvoice.totalAmount;
+        const isPaid = linkedInvoice.paidAmount >= updatedTotal;
+        const updatedInvoice: Invoice = {
+          ...linkedInvoice,
+          items: updatedItems,
+          totalAmount: updatedTotal,
+          status: remainsDeferred
+            ? 'deferred'
+            : isPaid
+              ? 'paid'
+              : linkedInvoice.paidAmount > 0
+                ? 'partial'
+                : 'unpaid',
+          paidAt: isPaid ? linkedInvoice.paidAt : undefined,
+          insuranceClaimAmount: split.claimAmount,
+          patientCopayAmount: split.copayAmount
+        };
+        setInvoices(prev => prev.map(invoice =>
+          invoice.id === updatedInvoice.id ? updatedInvoice : invoice
+        ));
+        trackedSync('/api/entity/invoices', {
+          method: 'POST',
+          body: JSON.stringify(updatedInvoice)
+        }, 'update substituted medicine billing');
+      }
+    }
   };
 
   // 7d. Pharmacist: Record Medicine Labels Printed
@@ -3947,7 +4077,6 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const nowMs = Date.now();
     const medsTotal = medicineItems.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
     const labsTotal = labItems.reduce((sum, l) => sum + l.unitPrice, 0);
-    const totalAmount = medsTotal + labsTotal;
 
     const finalPatientId = patientId || `P-OTC-${nowMs.toString().slice(-5)}`;
     const finalPatientName = patientName || 'Walk-in OTC Customer';
@@ -3985,7 +4114,9 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         description: `${i.drugName} (OTC Direct)`,
         type: 'pharmacy' as const,
         price: i.unitPrice,
-        qty: i.qty
+        qty: i.qty,
+        prescriptionId: medicineItems.length > 0 ? `RX-OTC-${nowMs.toString().slice(-6)}` : undefined,
+        prescriptionItemIndex: idx
       })),
       ...labItems.map((l, idx) => ({
         id: `ITEM-OTC-LAB-${nowMs}-${idx}`,
@@ -3996,35 +4127,63 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       })),
     ];
 
-    const isZeroTotal = totalAmount <= 0;
-    const isSettled = isInstantPayment || isZeroTotal;
-    const invoiceId = `INV-OTC-${nowMs.toString().slice(-6)}`;
-    const newInvoice: Invoice = {
-      id: invoiceId,
-      patientId: finalPatientId,
-      patientName: finalPatientName,
-      department: 'otc',
-      items: invoiceItems,
-      totalAmount,
-      paidAmount: isSettled ? totalAmount : 0,
-      status: isSettled ? 'paid' : 'unpaid',
-      createdAt: timestamp,
-      paidAt: isSettled ? timestamp : undefined,
-      paymentMethod: isInstantPayment && !isZeroTotal ? paymentMethod : undefined,
-      paymentHistory: isInstantPayment && !isZeroTotal ? [{
-        id: `INST-${nowMs}`,
-        amount: totalAmount,
-        date: timestamp,
-        method: paymentMethod,
-        notes: 'OTC Direct Order Instant Settlement'
-      }] : []
-    };
+    const invoiceSuffix = nowMs.toString().slice(-6);
+    const invoiceId = `INV-OTC-${invoiceSuffix}`;
+    const invoicesToCreate: Invoice[] = [];
+    if (medicineItems.length > 0) {
+      const zeroCost = medsTotal <= 0;
+      invoicesToCreate.push({
+        id: invoiceId,
+        patientId: finalPatientId,
+        patientName: finalPatientName,
+        department: 'otc',
+        items: invoiceItems.filter(item => item.type === 'pharmacy'),
+        totalAmount: medsTotal,
+        paidAmount: isInstantPayment || zeroCost ? medsTotal : 0,
+        status: isInstantPayment || zeroCost ? 'paid' : 'unpaid',
+        createdAt: timestamp,
+        paidAt: isInstantPayment && !zeroCost ? timestamp : undefined,
+        paymentMethod: isInstantPayment && !zeroCost ? paymentMethod : undefined,
+        paymentHistory: isInstantPayment && !zeroCost ? [{
+          id: `INST-${nowMs}-MED`,
+          amount: medsTotal,
+          date: timestamp,
+          method: paymentMethod,
+          notes: 'OTC Medicine Sale Settlement'
+        }] : []
+      });
+    }
+    if (labItems.length > 0) {
+      const zeroCost = labsTotal <= 0;
+      invoicesToCreate.push({
+        id: medicineItems.length > 0 ? `INV-OTC-LAB-${invoiceSuffix}` : invoiceId,
+        patientId: finalPatientId,
+        patientName: finalPatientName,
+        department: 'otc',
+        items: invoiceItems.filter(item => item.type === 'lab'),
+        totalAmount: labsTotal,
+        paidAmount: isInstantPayment || zeroCost ? labsTotal : 0,
+        status: isInstantPayment || zeroCost ? 'paid' : 'unpaid',
+        createdAt: timestamp,
+        paidAt: isInstantPayment && !zeroCost ? timestamp : undefined,
+        paymentMethod: isInstantPayment && !zeroCost ? paymentMethod : undefined,
+        paymentHistory: isInstantPayment && !zeroCost ? [{
+          id: `INST-${nowMs}-LAB`,
+          amount: labsTotal,
+          date: timestamp,
+          method: paymentMethod,
+          notes: 'OTC Lab Order Settlement'
+        }] : []
+      });
+    }
 
-    setInvoices(prev => [newInvoice, ...prev]);
-    trackedSync('/api/entity/invoices', {
-      method: 'POST',
-      body: JSON.stringify(newInvoice)
-    }, 'save OTC invoice');
+    setInvoices(prev => [...invoicesToCreate, ...prev]);
+    invoicesToCreate.forEach(invoice => {
+      trackedSync('/api/entity/invoices', {
+        method: 'POST',
+        body: JSON.stringify(invoice)
+      }, 'save OTC invoice');
+    });
 
     if (medicineItems.length > 0) {
       const prescriptionMeds: PrescriptionItem[] = medicineItems.map(i => ({
@@ -4078,31 +4237,36 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       });
     }
 
-    if (isInstantPayment && totalAmount > 0) {
-      const txCategory: FinancialTransaction['category'] =
-        labItems.length > 0 && medicineItems.length === 0 ? 'lab' : 'pharmacy';
-      const orderScope =
-        labItems.length > 0 && medicineItems.length > 0
-          ? 'OTC Medicines & Lab'
-          : labItems.length > 0
-          ? 'OTC Lab Order'
-          : 'OTC Medicine Sale';
-      const transaction: FinancialTransaction = {
-        id: `TRX-${nowMs}`,
-        type: 'income',
-        category: txCategory,
-        amount: totalAmount,
-        description: `${orderScope} Settlement (${finalPatientName}) via ${paymentMethod}`,
-        date: timestamp,
-        paymentMethod,
-        referenceId: invoiceId
-      };
-
-      setTransactions(prev => [transaction, ...prev]);
-      trackedSync('/api/entity/financial_transactions', {
-        method: 'POST',
-        body: JSON.stringify(transaction)
-      }, 'record OTC transaction');
+    if (isInstantPayment) {
+      const otcTransactions: FinancialTransaction[] = [
+        ...(medsTotal > 0 ? [{
+          id: `TRX-${nowMs}-MED`,
+          type: 'income' as const,
+          category: 'pharmacy' as const,
+          amount: medsTotal,
+          description: `OTC Medicine Sale Settlement (${finalPatientName}) via ${paymentMethod}`,
+          date: timestamp,
+          paymentMethod,
+          referenceId: invoiceId
+        }] : []),
+        ...(labsTotal > 0 ? [{
+          id: `TRX-${nowMs}-LAB`,
+          type: 'income' as const,
+          category: 'lab' as const,
+          amount: labsTotal,
+          description: `OTC Lab Order Settlement (${finalPatientName}) via ${paymentMethod}`,
+          date: timestamp,
+          paymentMethod,
+          referenceId: medicineItems.length > 0 ? `INV-OTC-LAB-${invoiceSuffix}` : invoiceId
+        }] : [])
+      ];
+      setTransactions(prev => [...otcTransactions, ...prev]);
+      otcTransactions.forEach(transaction => {
+        trackedSync('/api/entity/financial_transactions', {
+          method: 'POST',
+          body: JSON.stringify(transaction)
+        }, 'record OTC transaction');
+      });
     }
   };
 
@@ -4189,7 +4353,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-muted-foreground shadow-sm"
         >
           <RefreshCw className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-          <span>Restoring your session...</span>
+          <span>Loading...</span>
         </div>
       </div>
     );

@@ -13,6 +13,7 @@ import {
   VendorPriceQuote
 } from '../types';
 import PharmacyDispensePrintModal from './PharmacyDispensePrintModal';
+import { getPrescriptionBillingStatus } from '../utils/prescriptionBilling';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -152,35 +153,6 @@ export default function PharmacyModule({
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  const getBillingStatus = (rx: Prescription): { label: string; tone: 'paid' | 'warn' | 'bad' | 'neutral' } => {
-    const dept = getPrescriptionDept(rx);
-    const patientInvoices = invoices
-      .filter(inv => inv.patientId === rx.patientId && inv.status !== 'voided')
-      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-
-    const pharmacyInv =
-      patientInvoices.find(inv => inv.items.some(it => it.type === 'pharmacy')) || patientInvoices[0];
-
-    if (pharmacyInv) {
-      if (pharmacyInv.totalAmount <= 0) return { label: 'Bundled / Free', tone: 'paid' };
-      if (pharmacyInv.status === 'paid') return { label: 'Billing: Paid', tone: 'paid' };
-      if (pharmacyInv.status === 'partial') return { label: 'Billing: Part paid', tone: 'warn' };
-      if (pharmacyInv.status === 'deferred') return { label: 'Billing: Credit', tone: 'warn' };
-      return { label: 'Billing: Unpaid', tone: 'bad' };
-    }
-    if (dept === 'art' || dept === 'fp') {
-      return { label: 'Billing: Program visit', tone: 'neutral' };
-    }
-    const allZeroPrice = rx.medications.length > 0 && rx.medications.every(m => {
-      const inv = inventory.find(i => i.id === m.drugId);
-      return inv ? inv.unitPrice <= 0 : false;
-    });
-    if ((rx.price ?? 0) <= 0 && allZeroPrice) {
-      return { label: 'Bundled / No charge', tone: 'paid' };
-    }
-    return { label: 'Billing: No invoice', tone: 'neutral' };
-  };
-
   const pendingPrescriptions = useMemo(
     () =>
       prescriptions
@@ -272,6 +244,10 @@ export default function PharmacyModule({
   const selectedPatient = useMemo(
     () => (selectedRx ? patients.find(p => p.id === selectedRx.patientId) || null : null),
     [selectedRx, patients]
+  );
+  const selectedBillingStatus = useMemo(
+    () => selectedRx ? getPrescriptionBillingStatus(selectedRx, invoices) : undefined,
+    [selectedRx, invoices]
   );
 
   const stockStats = useMemo(() => {
@@ -437,7 +413,9 @@ export default function PharmacyModule({
   const cannotDispenseAll =
     !selectedRx ||
     !hasRemainingItems ||
+    !selectedBillingStatus?.canDispense ||
     selectedItemsState.some(s => s.remainingQty > 0 && s.available < s.remainingQty);
+  const isBillingBlocked = Boolean(selectedRx && !selectedBillingStatus?.canDispense);
 
   const totalRemainingItemsCount = selectedItemsState.filter(s => s.remainingQty > 0).length;
 
@@ -476,7 +454,7 @@ export default function PharmacyModule({
   };
 
   const handleOpenPartialPanel = () => {
-    if (!selectedRx) return;
+    if (!selectedRx || isBillingBlocked) return;
     if (activePanel === 'partial') {
       setActivePanel(null);
       return;
@@ -493,7 +471,7 @@ export default function PharmacyModule({
   };
 
   const handleDispenseAllClick = () => {
-    if (!selectedRx || cannotDispenseAll) return;
+    if (!selectedRx || cannotDispenseAll || isBillingBlocked) return;
     const rxId = selectedRx.id;
     onDispensePrescription(rxId);
     setActivePanel(null);
@@ -501,7 +479,7 @@ export default function PharmacyModule({
   };
 
   const handleConfirmPartialClick = () => {
-    if (!selectedRx) return;
+    if (!selectedRx || isBillingBlocked) return;
     const allocations = selectedItemsState
       .filter(s => s.remainingQty > 0)
       .map(s => ({
@@ -538,7 +516,7 @@ export default function PharmacyModule({
     suggestedQty: number,
     previousName: string
   ) => {
-    if (!selectedRx) return;
+    if (!selectedRx || isBillingBlocked) return;
     onSubstitutePrescriptionItem(
       selectedRx.id,
       itemIndex,
@@ -642,6 +620,10 @@ export default function PharmacyModule({
   };
 
   const openPrintForRx = (rx: Prescription, format: 'voucher' | 'labels') => {
+    if (rx.status === 'pending' && !getPrescriptionBillingStatus(rx, invoices).canDispense) {
+      showFlash('Process this prescription in Billing before printing for hand-over.');
+      return;
+    }
     if (format === 'labels') {
       onMarkLabelsPrinted(rx.id);
     }
@@ -945,7 +927,26 @@ export default function PharmacyModule({
                 const dept = getPrescriptionDept(selectedRx);
                 const patientDisplay =
                   selectedRx.patientName || selectedPatient?.name || selectedRx.patientId;
-                const billing = getBillingStatus(selectedRx);
+                const billingStatus = selectedBillingStatus!;
+                const billing = {
+                  label:
+                    billingStatus.state === 'ready'
+                      ? billingStatus.invoice?.status === 'deferred'
+                        ? 'Billing: Approved credit'
+                        : billingStatus.invoice?.totalAmount === 0
+                          ? 'Billing: No charge'
+                          : 'Billing: Ready'
+                      : billingStatus.state === 'awaiting_copay'
+                        ? 'Billing: Copay due'
+                        : billingStatus.state === 'awaiting_payment'
+                          ? 'Billing: Payment due'
+                          : 'Billing: Not processed',
+                  tone: billingStatus.canDispense
+                    ? 'paid'
+                    : billingStatus.state === 'not_billed'
+                      ? 'bad'
+                      : 'warn'
+                } as const;
                 const prescribedClock = formatClockTime(selectedRx.prescribedAt);
                 const metaLine =
                   dept === 'otc'
@@ -1305,36 +1306,59 @@ export default function PharmacyModule({
 
                       <button
                         type="button"
+                        disabled={isBillingBlocked}
                         onClick={handleOpenPartialPanel}
-                        className="min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] transition-colors ${
+                          isBillingBlocked ? 'opacity-45 cursor-not-allowed' : 'hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] cursor-pointer'
+                        }`}
                       >
                         Partial dispense
                       </button>
 
                       <button
                         type="button"
+                        disabled={isBillingBlocked}
                         onClick={() => {
                           setActivePanel(activePanel === 'sub' ? null : 'sub');
                           setFlashMessage('');
                         }}
-                        className="min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] transition-colors ${
+                          isBillingBlocked ? 'opacity-45 cursor-not-allowed' : 'hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] cursor-pointer'
+                        }`}
                       >
                         Substitute item
                       </button>
 
                       <button
                         type="button"
+                        disabled={isBillingBlocked}
                         onClick={() => {
                           setActivePanel(activePanel === 'labels' ? null : 'labels');
                           setFlashMessage('');
                         }}
-                        className="min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-5 rounded-[10px] border border-[#b9bfdc] dark:border-[#3a4180] bg-transparent text-[#1a1d33] dark:text-[#e8eaf6] font-semibold text-[14px] transition-colors ${
+                          isBillingBlocked ? 'opacity-45 cursor-not-allowed' : 'hover:bg-[#f0f2fa] dark:hover:bg-[#1b2141] cursor-pointer'
+                        }`}
                       >
                         Print labels
                       </button>
                     </div>
 
-                    {cannotDispenseAll && hasRemainingItems && (
+                    {isBillingBlocked && (
+                      <div className="text-[13px] font-semibold text-amber-700 dark:text-amber-300 mt-2.5 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>
+                          {billingStatus.state === 'not_billed'
+                            ? 'This prescription has not been processed in Billing.'
+                            : `Complete the prescription billing requirement before dispensing${
+                                billingStatus.amountDue > 0
+                                  ? ` (remaining: ${currency} ${billingStatus.amountDue.toLocaleString()})`
+                                  : ''
+                              }.`}
+                        </span>
+                      </div>
+                    )}
+                    {cannotDispenseAll && hasRemainingItems && !isBillingBlocked && (
                       <div className="text-[13px] font-semibold text-amber-700 dark:text-amber-300 mt-2.5 flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>

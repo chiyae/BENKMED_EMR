@@ -4,6 +4,8 @@ import * as schema from '../../db/schema.ts';
 import { withRlsContext } from '../../db/rls.ts';
 import { writeAuditLog } from '../../lib/security.ts';
 import { evaluateExpiry, selectFefoBatches } from '../../utils/fefoEngine.ts';
+import { getPrescriptionBillingStatus } from '../../utils/prescriptionBilling.ts';
+import type { Invoice, Prescription } from '../../types.ts';
 import { AuthenticatedRequest, getClientIp, requireAdmin, requireAuth } from '../middleware.ts';
 
 class ConflictError extends Error {
@@ -51,6 +53,43 @@ export function createInventoryRouter(): Router {
 
         if (!rx) {
           throw new NotFoundError('Prescription record not found on server.');
+        }
+
+        const invoiceRows = await tx
+          .select()
+          .from(schema.invoicesTable)
+          .where(eq(schema.invoicesTable.patientId, rx.patientId));
+        const billingPrescription = {
+          id: rx.id,
+          patientId: rx.patientId,
+          medications: Array.isArray(rx.medications)
+            ? (rx.medications as Prescription['medications'])
+            : []
+        };
+        const billingInvoices: Invoice[] = invoiceRows.map(invoice => ({
+          id: invoice.id,
+          patientId: invoice.patientId,
+          patientName: invoice.patientName,
+          items: Array.isArray(invoice.items) ? (invoice.items as Invoice['items']) : [],
+          totalAmount: Number(invoice.totalAmount) || 0,
+          paidAmount: Number(invoice.paidAmount) || 0,
+          status: invoice.status as Invoice['status'],
+          createdAt:
+            invoice.createdAt instanceof Date
+              ? invoice.createdAt.toISOString()
+              : String(invoice.createdAt),
+          insuranceProviderId: invoice.insuranceProviderId || undefined,
+          patientCopayAmount: Number(invoice.patientCopayAmount) || 0,
+          copayPaidAmount: Number(invoice.copayPaidAmount) || 0,
+          claimStatus: invoice.claimStatus as Invoice['claimStatus']
+        }));
+        const billingStatus = getPrescriptionBillingStatus(billingPrescription, billingInvoices);
+        if (!billingStatus.canDispense) {
+          throw new ConflictError(
+            billingStatus.state === 'not_billed'
+              ? 'Prescription must be processed in Billing before it can be dispensed.'
+              : 'Prescription charges or patient copay must be covered before dispensing.'
+          );
         }
 
         const meds = Array.isArray(rx.medications) ? ([...(rx.medications as any[])] as any[]) : [];
