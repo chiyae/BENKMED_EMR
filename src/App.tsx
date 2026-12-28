@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
 import { apiFetch, clearAuthToken, getActiveBearerToken, getAuthToken, registerUnauthorizedHandler, setAuthToken } from './lib/api';
 import { auth, logOut } from './lib/firebase';
 import { useIdleAutoLogout } from './hooks/useIdleAutoLogout';
@@ -223,6 +223,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       return inv;
     });
   });
+  const pendingPrescriptionInvoices = useRef(new Map<string, Invoice>());
 
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(() => {
     const local = localStorage.getItem('opd_transactions');
@@ -3051,32 +3052,62 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       body: JSON.stringify({ ...newConsultRecord, encounterId: activeEncounter.id })
     }, 'save consultation');
 
-    // Update patient's active invoice with Consultation Fee (or create if none exists)
-    const provider = insuranceProviders.find(p => p.id === patient?.insuranceProviderId);
+    // Add consultation and same-visit prescription charges to one invoice.
+    const pendingPrescriptionInvoice = consult.prescriptionId
+      ? pendingPrescriptionInvoices.current.get(consult.prescriptionId)
+      : undefined;
+    const existingPrescriptionInvoice = consult.prescriptionId
+      ? invoices.find(inv =>
+          inv.patientId === consult.patientId &&
+          inv.items.some(item => item.prescriptionId === consult.prescriptionId)
+        )
+      : undefined;
+    const existingInv =
+      pendingPrescriptionInvoice ||
+      existingPrescriptionInvoice ||
+      invoices.find(inv =>
+        inv.patientId === consult.patientId &&
+        (inv.status === 'unpaid' || inv.status === 'partial')
+      );
+    const provider = insuranceProviders.find(p =>
+      p.id === (existingInv?.insuranceProviderId || patient?.insuranceProviderId)
+    );
     const baseConsultFee = clinicSettings.defaultConsultationFee !== undefined
       ? clinicSettings.defaultConsultationFee
       : (consult.price !== undefined ? consult.price : 1500);
 
-    const existingInv = invoices.find(inv => inv.patientId === consult.patientId && (inv.status === 'unpaid' || inv.status === 'partial'));
     if (existingInv) {
       const itemExists = existingInv.items.some(i => i.type === 'consultation');
       if (!itemExists) {
-        const invProvider = insuranceProviders.find(p => p.id === (existingInv.insuranceProviderId || patient?.insuranceProviderId));
+        const invProvider = provider;
         const finalConsultFee = resolveItemTariffPrice(baseConsultFee, 'C-FEE', invProvider).price;
         const consultFeeItem: InvoiceItem = {
           id: `ITEM-${Date.now()}`,
           description: `General Practitioner Clinical Consultation Fee${invProvider && invProvider.type !== 'cash' ? ` (${invProvider.code})` : ''}`,
           type: 'consultation',
           price: finalConsultFee,
-          qty: 1
+          qty: 1,
+          patientCopayAmount: calculateCopayAndClaim(finalConsultFee, invProvider).copayAmount
         };
         const updatedItems = [...existingInv.items, consultFeeItem];
-        const updatedTotal = existingInv.totalAmount + finalConsultFee;
+        const updatedTotal = updatedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
         const split = calculateCopayAndClaim(updatedTotal, invProvider);
         const updatedInv: Invoice = {
           ...existingInv,
           items: updatedItems,
           totalAmount: updatedTotal,
+          status:
+            pendingPrescriptionInvoice?.id === existingInv.id
+              ? updatedTotal > 0 ? 'unpaid' : 'paid'
+              : existingInv.status,
+          paidAmount:
+            pendingPrescriptionInvoice?.id === existingInv.id
+              ? 0
+              : existingInv.paidAmount,
+          paidAt:
+            pendingPrescriptionInvoice?.id === existingInv.id
+              ? undefined
+              : existingInv.paidAt,
           insuranceProviderId: existingInv.insuranceProviderId || patient?.insuranceProviderId,
           insuranceProviderName: existingInv.insuranceProviderName || invProvider?.name,
           insurancePolicyNumber: existingInv.insurancePolicyNumber || patient?.insurancePolicyNumber,
@@ -3084,7 +3115,11 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           patientCopayAmount: split.copayAmount,
           claimStatus: split.isCovered ? (existingInv.claimStatus && existingInv.claimStatus !== 'not_applicable' ? existingInv.claimStatus : 'pending') : 'not_applicable'
         };
-        setInvoices(prev => prev.map(inv => inv.id === existingInv.id ? updatedInv : inv));
+        pendingPrescriptionInvoices.current.delete(consult.prescriptionId || '');
+        setInvoices(prev => [
+          updatedInv,
+          ...prev.filter(inv => inv.id !== updatedInv.id)
+        ]);
         trackedSync('/api/entity/invoices', {
           method: 'POST',
           body: JSON.stringify(updatedInv)
@@ -3098,7 +3133,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         description: `General Practitioner Clinical Consultation Fee${provider && provider.type !== 'cash' ? ` (${provider.code})` : ''}`,
         type: 'consultation',
         price: finalConsultFee,
-        qty: 1
+        qty: 1,
+        patientCopayAmount: calculateCopayAndClaim(finalConsultFee, provider).copayAmount
       };
       const newInv: Invoice = {
         id: `INV-${Date.now().toString().slice(-6)}`,
@@ -3117,6 +3153,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         patientCopayAmount: split.copayAmount,
         claimStatus: split.isCovered ? 'pending' : 'not_applicable'
       };
+      pendingPrescriptionInvoices.current.delete(consult.prescriptionId || '');
       setInvoices(prev => [newInv, ...prev]);
       trackedSync('/api/entity/invoices', {
         method: 'POST',
@@ -3341,11 +3378,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         patientCopayAmount: split.copayAmount,
         claimStatus: split.isCovered ? 'pending' : 'not_applicable'
       };
-      setInvoices(prev => [newInv, ...prev]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(newInv)
-      }, 'save new prescription invoice');
+      pendingPrescriptionInvoices.current.set(nextId, newInv);
     }
 
     return nextId;

@@ -126,6 +126,30 @@ describe('getPrescriptionBillingStatus', () => {
     });
   });
 
+  it('tracks medicine eligibility on a combined consultation and prescription invoice', () => {
+    const invoice = makeInvoice({
+      items: [
+        ...makeInvoice().items,
+        {
+          id: 'CONSULT',
+          description: 'Clinical consultation',
+          type: 'consultation',
+          price: 1200,
+          qty: 1,
+          patientCopayAmount: 1200
+        }
+      ],
+      totalAmount: 2700,
+      paidAmount: 1500,
+      status: 'partial'
+    });
+    expect(invoice.items).toHaveLength(2);
+    expect(getPrescriptionBillingStatus(prescription, [invoice])).toMatchObject({
+      state: 'ready',
+      canDispense: true
+    });
+  });
+
   it('allows a linked zero-charge program prescription after billing is recorded', () => {
     const freePrescription = {
       ...prescription,
