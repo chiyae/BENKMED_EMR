@@ -143,6 +143,11 @@ export function createClinicRouter(): Router {
           }
         }
       }
+      if (safeBody.billingModel !== undefined) {
+        if (safeBody.billingModel !== 'per_service' && safeBody.billingModel !== 'one_invoice') {
+          safeBody.billingModel = 'one_invoice';
+        }
+      }
       await withRlsContext(req.authUser, async (tx) => {
         const existing = await tx.select().from(schema.clinicSettingsTable).limit(1);
         if (existing.length > 0) {

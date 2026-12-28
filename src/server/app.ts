@@ -5,7 +5,7 @@ import { createClinicRouter } from './routes/clinicRoutes.ts';
 import { createEntityRouter } from './routes/entityRoutes.ts';
 import { createInventoryRouter } from './routes/inventoryRoutes.ts';
 import { createReportingRouter } from './routes/reportingRoutes.ts';
-import { ensureArtAccessFeeColumn } from '../db/ensureSchema.ts';
+import { ensureArtAccessFeeColumn, ensureBillingModelColumns } from '../db/ensureSchema.ts';
 
 export function createExpressApp() {
   const app = express();
@@ -48,6 +48,7 @@ export function createExpressApp() {
   app.use('/api', async (_req, res, next) => {
     try {
       await ensureArtAccessFeeColumn();
+      await ensureBillingModelColumns();
       next();
     } catch (err) {
       console.error('ART access fee schema update error:', err);

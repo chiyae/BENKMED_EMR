@@ -5,6 +5,8 @@ import {
   ClinicSettings,
   LabCatalogItem,
   LabTestParameterTemplate,
+  Invoice,
+  Encounter,
 } from '../types';
 import LabReportPrintModal from './LabReportPrintModal';
 import {
@@ -12,6 +14,7 @@ import {
   ResolvedLabCatalogItem,
   mergeLabCatalog,
 } from '../utils/labCatalog';
+import { getEffectiveBillingModel, getLabBillingStatus } from '../utils/serviceBilling';
 import {
   FlaskConical,
   CheckCircle,
@@ -26,11 +29,14 @@ import {
   Search,
   ListChecks,
   X,
+  AlertCircle,
 } from 'lucide-react';
 
 interface LabModuleProps {
   labTests: LabTest[];
   patients: Patient[];
+  invoices?: Invoice[];
+  encounters?: Encounter[];
   clinicSettings?: ClinicSettings;
   currency?: string;
   onCompleteLabTest: (
@@ -47,6 +53,8 @@ const EMPTY_PARAM: LabTestParameterTemplate = { name: '', range: '', unit: '' };
 export default function LabModule({
   labTests,
   patients,
+  invoices = [],
+  encounters = [],
   clinicSettings,
   currency,
   onCompleteLabTest,
@@ -831,8 +839,25 @@ export default function LabModule({
                 Laboratorian Worksheet
               </h3>
 
-              {selectedTestId && currentTest && currentPatient ? (
-                <form onSubmit={handleSubmitResults} className="space-y-4">
+              {selectedTestId && currentTest && currentPatient ? (() => {
+                const activeEnc = [...encounters]
+                  .filter(e => e.patientId === currentPatient.id && e.status !== 'completed' && e.status !== 'discharged')
+                  .sort((a, b) => Date.parse(b.checkInTime) - Date.parse(a.checkInTime))[0];
+                const labBilling = getLabBillingStatus(currentPatient.id, currentTest, invoices, {
+                  billingModel: getEffectiveBillingModel(activeEnc, clinicSettings),
+                  allowInsuredBypass: clinicSettings?.allowInsuredBypassUpfrontPayment !== false,
+                });
+                return (
+                <form
+                  onSubmit={(e) => {
+                    if (!labBilling.canProceed) {
+                      e.preventDefault();
+                      return;
+                    }
+                    handleSubmitResults(e);
+                  }}
+                  className="space-y-4"
+                >
                   <div className="p-3.5 bg-purple-50/50 dark:bg-purple-950/40 rounded-xl border border-purple-100/50 dark:border-purple-900/50 space-y-1">
                     <p className="text-[10px] font-mono font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider">
                       Test Ordered
@@ -844,6 +869,18 @@ export default function LabModule({
                       Patient: {currentPatient.name} ({currentPatient.id})
                     </p>
                   </div>
+
+                  {!labBilling.canProceed && (
+                    <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Payment Required Before Processing</p>
+                        <p className="text-[11px] opacity-90">
+                          Per-service billing is active. Patient must settle {displayCurrency} {labBilling.amountDue.toLocaleString()} at the cashier before this test can be completed.
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-3 pt-2">
                     <p className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider font-mono">
@@ -867,10 +904,11 @@ export default function LabModule({
                           <input
                             type="text"
                             required
+                            disabled={!labBilling.canProceed}
                             placeholder="Measured Value"
                             value={paramValues[param.name] || ''}
                             onChange={(e) => handleValueChange(param.name, e.target.value)}
-                            className="w-full text-xs border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 font-mono"
+                            className="w-full text-xs border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 font-mono disabled:opacity-50"
                           />
                           {param.unit && (
                             <span className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-mono flex items-center px-2 rounded border border-slate-200 dark:border-slate-700">
@@ -888,25 +926,34 @@ export default function LabModule({
                     </label>
                     <textarea
                       rows={2}
+                      disabled={!labBilling.canProceed}
                       placeholder="Describe microscopic features, observations, or warnings..."
                       value={resultNotes}
                       onChange={(e) => setResultNotes(e.target.value)}
-                      className="w-full text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 resize-none"
+                      className="w-full text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 resize-none disabled:opacity-50"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-2 bg-purple-600 dark:bg-purple-500 hover:bg-purple-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-1 cursor-pointer"
+                    disabled={!labBilling.canProceed}
+                    className={`w-full py-2 rounded-lg text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-1 ${
+                      labBilling.canProceed
+                        ? 'bg-purple-600 dark:bg-purple-500 hover:bg-purple-700 text-white cursor-pointer'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                    }`}
                   >
                     <CheckCircle className="w-4 h-4" />
-                    {currentTest.id.startsWith('L-OTC-') ||
-                    currentTest.orderedBy?.startsWith('OTC')
-                      ? 'Save & Complete OTC Lab Result'
-                      : 'Save & Release Results to Doctor'}
+                    {!labBilling.canProceed
+                      ? 'Awaiting Lab Payment at Cashier'
+                      : currentTest.id.startsWith('L-OTC-') ||
+                        currentTest.orderedBy?.startsWith('OTC')
+                        ? 'Save & Complete OTC Lab Result'
+                        : 'Save & Release Results to Doctor'}
                   </button>
                 </form>
-              ) : (
+                );
+              })() : (
                 <div className="text-center py-12 text-slate-400 dark:text-slate-500">
                   <FlaskConical className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
                   <p className="text-xs">

@@ -17,6 +17,8 @@ export const clinicSettingsTable = pgTable('clinic_settings', {
   defaultConsultationFee: numeric('default_consultation_fee', { precision: 12, scale: 2 }).default('1500'),
   defaultRegistrationFee: numeric('default_registration_fee', { precision: 12, scale: 2 }).default('0'),
   defaultArtAccessFee: numeric('default_art_access_fee', { precision: 12, scale: 2 }).default('1500'),
+  billingModel: text('billing_model').notNull().default('one_invoice'),
+  allowInsuredBypassUpfrontPayment: boolean('allow_insured_bypass_upfront_payment').default(true),
   customConsultationServices: jsonb('custom_consultation_services'),
   customProcedures: jsonb('custom_procedures'),
   customLabTests: jsonb('custom_lab_tests'),
@@ -117,6 +119,7 @@ export const encountersTable = pgTable('encounters', {
   visitType: text('visit_type'),
   priority: text('priority').default('routine'), // 'routine' | 'urgent'
   queueNumber: text('queue_number'),
+  billingModel: text('billing_model'),
   status: text('status').notNull().default('active'), // e.g., 'checked_in', 'in_progress', 'completed', 'discharged'
   checkInTime: timestamp('check_in_time').defaultNow().notNull(),
   checkOutTime: timestamp('check_out_time'),
@@ -287,6 +290,8 @@ export const invoicesTable = pgTable('invoices', {
   discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).default('0'),
   waiverReason: text('waiver_reason'),
   department: text('department'),
+  encounterId: text('encounter_id'),
+  billingStage: text('billing_stage'),
   paymentMethod: text('payment_method'),
   dueDate: timestamp('due_date'),
   guarantorName: text('guarantor_name'),
@@ -313,6 +318,7 @@ export const invoicesTable = pgTable('invoices', {
   systemCreatedAt: timestamp('system_created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_invoices_patient_id').on(t.patientId),
+  index('idx_invoices_encounter_id').on(t.encounterId),
   index('idx_invoices_status').on(t.status),
   index('idx_invoices_claim_status').on(t.claimStatus),
   index('idx_invoices_created_at').on(t.createdAt),

@@ -157,6 +157,9 @@ export interface LabCatalogItem {
   customTariffs?: Record<string, number>;
 }
 
+export type BillingModel = 'per_service' | 'one_invoice';
+export type BillingStage = 'consultation' | 'lab' | 'pharmacy' | 'procedure' | 'consolidated';
+
 export interface ClinicSettings {
   isConfigured?: boolean;
   clinicName: string;
@@ -173,6 +176,8 @@ export interface ClinicSettings {
   defaultConsultationFee?: number;
   defaultRegistrationFee?: number;
   defaultArtAccessFee?: number;
+  billingModel?: BillingModel;
+  allowInsuredBypassUpfrontPayment?: boolean;
   customConsultationServices?: ClinicalServiceItem[];
   customProcedures?: ClinicalServiceItem[];
   customLabTests?: LabCatalogItem[];
@@ -283,6 +288,7 @@ export interface Encounter {
   visitType?: VisitType;
   priority?: VisitPriority;
   queueNumber?: string;
+  billingModel?: BillingModel;
   status: 'active' | 'checked_in' | 'in_progress' | 'completed' | 'discharged';
   checkInTime: string;
   checkOutTime?: string;
@@ -457,6 +463,8 @@ export interface Invoice {
   discountAmount?: number;
   waiverReason?: string;
   department?: 'opd' | 'art' | 'fp' | 'otc';
+  encounterId?: string;
+  billingStage?: BillingStage;
   paymentMethod?: string;
   dueDate?: string;
   guarantorName?: string;

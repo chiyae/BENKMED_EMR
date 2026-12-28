@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Patient, Vitals, Consultation, LabTest, Prescription, InventoryItem, PrescriptionItem, ConsultationDraft, InsuranceProvider, ClinicSettings } from '../types';
+import { Patient, Vitals, Consultation, LabTest, Prescription, InventoryItem, PrescriptionItem, ConsultationDraft, InsuranceProvider, ClinicSettings, Invoice, Encounter } from '../types';
 import PrescriptionPrintModal, { DoctorPrintDocType } from './PrescriptionPrintModal';
 import LabReportPrintModal from './LabReportPrintModal';
 import PatientHistoryView from './PatientHistoryView';
 import ConsultationWorkspace from './ConsultationWorkspace';
 import type { ConsultationSubmission } from './ConsultationWorkspace';
 import { mergeLabCatalog } from '../utils/labCatalog';
+import { getConsultationBillingStatus, getEffectiveBillingModel } from '../utils/serviceBilling';
 import {
   Stethoscope,
   FlaskConical,
@@ -33,6 +34,8 @@ interface DoctorConsultProps {
   inventory: InventoryItem[];
   insuranceProviders?: InsuranceProvider[];
   clinicSettings?: ClinicSettings;
+  invoices?: Invoice[];
+  encounters?: Encounter[];
   onAddConsultation: (consultation: Omit<Consultation, 'id' | 'consultedAt'>) => void;
   currentUserName?: string;
   onCancelConsultationQueue?: (patientId: string) => void;
@@ -62,6 +65,8 @@ export default function DoctorConsult({
   inventory,
   insuranceProviders = [],
   clinicSettings,
+  invoices = [],
+  encounters = [],
   onAddConsultation,
   currentUserName,
   onCancelConsultationQueue,
@@ -545,28 +550,50 @@ export default function DoctorConsult({
                             </div>
                           )}
 
-                          {p.status === 'waiting_consult' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleStartConsultation(p.id)}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
-                              >
-                                <Stethoscope className="w-3.5 h-3.5" />
-                                <span>Initiate Consultation</span>
-                              </button>
-                              {onCancelConsultationQueue && (
+                          {p.status === 'waiting_consult' && (() => {
+                            const activeEnc = [...encounters]
+                              .filter(e => e.patientId === p.id && e.status !== 'completed' && e.status !== 'discharged')
+                              .sort((a, b) => Date.parse(b.checkInTime) - Date.parse(a.checkInTime))[0];
+                            const consultBilling = getConsultationBillingStatus(p.id, invoices, {
+                              encounterId: activeEnc?.id,
+                              billingModel: getEffectiveBillingModel(activeEnc, clinicSettings),
+                              allowInsuredBypass: clinicSettings?.allowInsuredBypassUpfrontPayment !== false,
+                            });
+                            return (
+                              <>
+                                {!consultBilling.canProceed && (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                    <AlertCircle className="w-3 h-3" />
+                                    <span>Consult Fee Due ({currency} {consultBilling.amountDue.toLocaleString()})</span>
+                                  </span>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => onCancelConsultationQueue(p.id)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                                  disabled={!consultBilling.canProceed}
+                                  onClick={() => handleStartConsultation(p.id)}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-2 font-bold text-xs rounded-xl shadow-xs transition-all ${
+                                    consultBilling.canProceed
+                                      ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+                                      : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                                  }`}
+                                  title={!consultBilling.canProceed ? 'Patient must pay consultation fee at cashier first.' : undefined}
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>Remove from Queue</span>
+                                  <Stethoscope className="w-3.5 h-3.5" />
+                                  <span>{consultBilling.canProceed ? 'Initiate Consultation' : 'Awaiting Payment'}</span>
                                 </button>
-                              )}
-                            </>
-                          )}
+                                {onCancelConsultationQueue && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onCancelConsultationQueue(p.id)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Remove from Queue</span>
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => handleSelectPatient(p.id)}

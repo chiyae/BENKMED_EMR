@@ -22,6 +22,7 @@ import InsuranceClaimsDesk from './InsuranceClaimsDesk';
 import PaymentReceiptModal from './PaymentReceiptModal';
 import { Button } from './ui';
 import { mergeLabCatalog } from '../utils/labCatalog';
+import { getBillingStageBadgeClasses, getBillingStageLabel } from '../utils/serviceBilling';
 import { 
   DollarSign, 
   CheckCircle, 
@@ -1492,8 +1493,15 @@ export default function BillingFinance({
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-[14px] font-bold truncate">
-                          {invoice.patientName}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="text-[14px] font-bold truncate">
+                            {invoice.patientName}
+                          </div>
+                          {invoice.billingStage && (
+                            <span className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${getBillingStageBadgeClasses(invoice.billingStage)}`}>
+                              {getBillingStageLabel(invoice.billingStage)}
+                            </span>
+                          )}
                         </div>
                         <div className={`text-[12px] mt-0.5 tabular-nums truncate ${
                           isSelected ? 'text-[#3b1fa8]/80 dark:text-white/80' : 'text-[#4a5072] dark:text-[#b4bad6]'

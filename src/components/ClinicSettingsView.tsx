@@ -3286,7 +3286,94 @@ export default function ClinicSettingsView({
       {/* TAB 5: PAYMENT METHODS */}
       {/* ========================================================================= */}
       {activeTab === 'payments' && (
-        <div className="bg-white dark:bg-[#151a33] rounded-[14px] p-6 border border-[#d9dcee] dark:border-[#2c3262] space-y-6">
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-800 rounded-[14px] p-5 border border-[#d9dcee] dark:border-[#2c3262] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#d9dcee] dark:border-[#2c3262] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-foreground font-headline flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-[#7c5cf0]" />
+                  <span>Billing Workflow Model</span>
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Choose when patients pay at the cashier during a clinic visit. Active visits keep the model they started with.
+                </p>
+              </div>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#ede9fe] dark:bg-[#2a1f5c] text-[#5b3fd0] dark:text-[#c4b5fd] w-fit">
+                {(settings.billingModel || 'one_invoice') === 'per_service' ? 'Per-Service Active' : 'One Invoice Active'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveSettings({ ...settings, billingModel: 'per_service' });
+                  setSaveSuccessMsg('Billing model switched to Per-Service Billing (Pay before each service).');
+                }}
+                className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
+                  settings.billingModel === 'per_service'
+                    ? 'border-[#7c5cf0] bg-[#ede9fe]/40 dark:bg-[#2a1f5c]/30'
+                    : 'border-[#d9dcee] dark:border-[#2c3262] bg-white dark:bg-slate-800 hover:border-[#7c5cf0]/50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-bold text-sm text-foreground font-headline">1. Per-Service Billing</div>
+                  {settings.billingModel === 'per_service' && (
+                    <CheckCircle2 className="w-4 h-4 text-[#7c5cf0] shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Pay before each step: Cashier collects Consultation fee before Doctor sees patient, Lab fee before tests are conducted, and Medicine/Procedure fee before dispensing.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveSettings({ ...settings, billingModel: 'one_invoice' });
+                  setSaveSuccessMsg('Billing model switched to One Invoice (Consolidated visit billing).');
+                }}
+                className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
+                  (settings.billingModel || 'one_invoice') === 'one_invoice'
+                    ? 'border-[#7c5cf0] bg-[#ede9fe]/40 dark:bg-[#2a1f5c]/30'
+                    : 'border-[#d9dcee] dark:border-[#2c3262] bg-white dark:bg-slate-800 hover:border-[#7c5cf0]/50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-bold text-sm text-foreground font-headline">2. One Invoice (Consolidated)</div>
+                  {(settings.billingModel || 'one_invoice') === 'one_invoice' && (
+                    <CheckCircle2 className="w-4 h-4 text-[#7c5cf0] shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  All billable items for the visit (Consultation, Labs, Procedures, and Medicines) are combined into one invoice settled together at the end before pharmacy dispensing.
+                </p>
+              </button>
+            </div>
+
+            {settings.billingModel === 'per_service' && (
+              <label className="flex items-center justify-between gap-3 p-3 rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] bg-slate-50 dark:bg-slate-900/50 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-foreground">Allow insured patients to proceed without upfront cashier stop</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    When enabled, patients on active insurance/scheme coverage bypass the consultation and lab payment gates.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.allowInsuredBypassUpfrontPayment !== false}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    onSaveSettings({ ...settings, allowInsuredBypassUpfrontPayment: checked });
+                    setSaveSuccessMsg(checked ? 'Insured patients can bypass upfront gates.' : 'Insured patients must pay copay upfront before each service.');
+                  }}
+                  className="h-4 w-4 accent-[#7c5cf0] rounded cursor-pointer shrink-0"
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="bg-white dark:bg-slate-800 rounded-[14px] p-6 border border-[#d9dcee] dark:border-[#2c3262] space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#d9dcee] dark:border-[#2c3262] pb-4">
             <div>
               <h3 className="text-base font-bold text-[#1a1d33] dark:text-white font-headline">
@@ -3421,6 +3508,7 @@ export default function ClinicSettingsView({
                 </div>
               </div>
             ))}
+          </div>
           </div>
         </div>
       )}

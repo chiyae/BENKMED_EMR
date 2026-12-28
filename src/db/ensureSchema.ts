@@ -86,3 +86,42 @@ export async function ensureArtAccessFeeColumn(): Promise<void> {
 
   return artAccessFeeColumnPromise;
 }
+
+let billingModelColumnsEnsured = false;
+let billingModelColumnsPromise: Promise<void> | null = null;
+
+export async function ensureBillingModelColumns(): Promise<void> {
+  if (billingModelColumnsEnsured) return;
+  if (billingModelColumnsPromise) return billingModelColumnsPromise;
+
+  billingModelColumnsPromise = (async () => {
+    try {
+      await db.execute(
+        sql.raw(`ALTER TABLE "clinic_settings" ADD COLUMN IF NOT EXISTS "billing_model" text DEFAULT 'one_invoice';`)
+      );
+      await db.execute(
+        sql.raw(`UPDATE "clinic_settings" SET "billing_model" = 'one_invoice' WHERE "billing_model" IS NULL;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "clinic_settings" ADD COLUMN IF NOT EXISTS "allow_insured_bypass_upfront_payment" boolean DEFAULT true;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "encounters" ADD COLUMN IF NOT EXISTS "billing_model" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "encounter_id" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "billing_stage" text;`)
+      );
+      await db.execute(
+        sql.raw(`CREATE INDEX IF NOT EXISTS "idx_invoices_encounter_id" ON "invoices" ("encounter_id");`)
+      );
+      billingModelColumnsEnsured = true;
+    } finally {
+      billingModelColumnsPromise = null;
+    }
+  })();
+
+  return billingModelColumnsPromise;
+}
