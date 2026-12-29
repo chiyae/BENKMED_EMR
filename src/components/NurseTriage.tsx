@@ -13,6 +13,8 @@ import {
   FamilyPlanningVisit,
   ClinicSettings,
   InventoryItem,
+  InsuranceVerification,
+  InsuranceVerificationStatus,
   AllergyRecord,
   AllergySeverity,
   CurrentMedicationItem,
@@ -67,7 +69,10 @@ interface NurseTriageProps {
   patients: Patient[];
   vitals: Vitals[];
   clinicSettings?: ClinicSettings;
-  onRegisterPatient: (patient: Omit<Patient, 'id' | 'registeredAt' | 'status'> & { status?: Patient['status'] }) => Patient | void;
+  onRegisterPatient: (
+    patient: Omit<Patient, 'id' | 'registeredAt' | 'status'> & { status?: Patient['status'] },
+    insuranceVerification?: InsuranceVerification
+  ) => Patient | void;
   onRecordVitals: (
     vitals: Omit<Vitals, 'id' | 'recordedAt'>,
     screening?: {
@@ -83,7 +88,15 @@ interface NurseTriageProps {
     }
   ) => void;
   onSaveTriageDraft?: (patientId: string, draft: TriageDraft) => void;
-  onInitiateTriage: (patientId: string, options?: { destinationQueue?: DestinationQueue; visitType?: VisitType; priority?: VisitPriority }) => Patient | void;
+  onInitiateTriage: (
+    patientId: string,
+    options?: {
+      destinationQueue?: DestinationQueue;
+      visitType?: VisitType;
+      priority?: VisitPriority;
+      insuranceVerification?: InsuranceVerification;
+    }
+  ) => Patient | void;
   onRemoveTriagePatient?: (patientId: string) => void;
   recordedByName?: string;
   insuranceProviders?: InsuranceProvider[];
@@ -199,11 +212,26 @@ export default function NurseTriage({
   const [regPaymentScheme, setRegPaymentScheme] = useState<PaymentScheme>('cash');
   const [regInsuranceProviderId, setRegInsuranceProviderId] = useState<string>('INS-CASH');
   const [regInsurancePolicyNumber, setRegInsurancePolicyNumber] = useState<string>('');
+  const [regInsuranceStatus, setRegInsuranceStatus] = useState<InsuranceVerificationStatus>('unverified');
+  const [regInsuranceValidThrough, setRegInsuranceValidThrough] = useState('');
+  const [regInsuranceRemainingCover, setRegInsuranceRemainingCover] = useState('');
+  const [regInsuranceReference, setRegInsuranceReference] = useState('');
   const [regConsentData, setRegConsentData] = useState<boolean>(true);
   const [regConsentSms, setRegConsentSms] = useState<boolean>(false);
   const [regStep, setRegStep] = useState<1 | 2>(1);
   const [regMessage, setRegMessage] = useState('');
   const [regError, setRegError] = useState('');
+  const [pendingInsuranceCheckIn, setPendingInsuranceCheckIn] = useState<{
+    patient: Patient;
+    options?: { destinationQueue?: DestinationQueue; visitType?: VisitType; priority?: VisitPriority };
+    origin: 'existing' | 'possible_duplicate';
+  } | null>(null);
+  const [checkInInsuranceStatus, setCheckInInsuranceStatus] =
+    useState<InsuranceVerificationStatus>('unverified');
+  const [checkInInsurancePolicyNumber, setCheckInInsurancePolicyNumber] = useState('');
+  const [checkInInsuranceValidThrough, setCheckInInsuranceValidThrough] = useState('');
+  const [checkInInsuranceRemainingCover, setCheckInInsuranceRemainingCover] = useState('');
+  const [checkInInsuranceReference, setCheckInInsuranceReference] = useState('');
 
   // Restore saved draft if available
   useEffect(() => {
@@ -233,6 +261,10 @@ export default function NurseTriage({
         if (d.regPaymentScheme) setRegPaymentScheme(d.regPaymentScheme);
         if (d.regInsuranceProviderId) setRegInsuranceProviderId(d.regInsuranceProviderId);
         if (d.regInsurancePolicyNumber) setRegInsurancePolicyNumber(d.regInsurancePolicyNumber);
+        if (d.regInsuranceStatus) setRegInsuranceStatus(d.regInsuranceStatus);
+        if (d.regInsuranceValidThrough) setRegInsuranceValidThrough(d.regInsuranceValidThrough);
+        if (d.regInsuranceRemainingCover) setRegInsuranceRemainingCover(d.regInsuranceRemainingCover);
+        if (d.regInsuranceReference) setRegInsuranceReference(d.regInsuranceReference);
         if (typeof d.regConsentData === 'boolean') setRegConsentData(d.regConsentData);
         if (typeof d.regConsentSms === 'boolean') setRegConsentSms(d.regConsentSms);
       }
@@ -425,6 +457,10 @@ export default function NurseTriage({
     const baseConsult = clinicSettings?.defaultConsultationFee ?? 0;
     const consultResolved = resolveItemTariffPrice(baseConsult, 'C-FEE', selectedProvider);
     const consultSplit = calculateCopayAndClaim(consultResolved.price, selectedProvider);
+    const insurerConsultPayable =
+      selectedProvider && regInsuranceStatus === 'active'
+        ? Math.min(consultSplit.claimAmount, Math.max(0, Number(regInsuranceRemainingCover) || 0))
+        : 0;
     return {
       tierName: selectedProvider
         ? `${selectedProvider.name} (${selectedProvider.code})`
@@ -435,10 +471,10 @@ export default function NurseTriage({
             : 'Standard Cash Tariff (100% Patient)',
       consultFee: consultResolved.price,
       copayPercent: selectedProvider ? selectedProvider.copayPercent : 100,
-      patientConsultPayable: consultSplit.copayAmount,
-      insurerConsultPayable: consultSplit.claimAmount,
+      patientConsultPayable: consultResolved.price - insurerConsultPayable,
+      insurerConsultPayable,
     };
-  }, [clinicSettings, selectedProvider, regPaymentScheme]);
+  }, [clinicSettings, selectedProvider, regPaymentScheme, regInsuranceStatus, regInsuranceRemainingCover]);
 
   // Duplicate detection: match full/partial name + DOB/age or phone digits
   const possibleDuplicate = useMemo(() => {
@@ -506,9 +542,17 @@ export default function NurseTriage({
 
   const handlePaymentSchemeChange = (scheme: PaymentScheme) => {
     setRegPaymentScheme(scheme);
+    setRegInsuranceStatus('unverified');
+    setRegInsuranceValidThrough('');
+    setRegInsuranceRemainingCover('');
+    setRegInsuranceReference('');
     if (scheme === 'cash') {
       setRegInsuranceProviderId('INS-CASH');
       setRegInsurancePolicyNumber('');
+      setRegInsuranceStatus('unverified');
+      setRegInsuranceValidThrough('');
+      setRegInsuranceRemainingCover('');
+      setRegInsuranceReference('');
     } else {
       const pool = scheme === 'sacco'
         ? effectiveProviders.filter(p => p.type === 'microfinance_scheme')
@@ -577,6 +621,10 @@ export default function NurseTriage({
       regPaymentScheme,
       regInsuranceProviderId,
       regInsurancePolicyNumber,
+      regInsuranceStatus,
+      regInsuranceValidThrough,
+      regInsuranceRemainingCover,
+      regInsuranceReference,
       regConsentData,
       regConsentSms
     }));
@@ -605,6 +653,22 @@ export default function NurseTriage({
     if (!regConsentData) {
       setRegError('Patient or guardian consent to clinical data recording is required before registering.');
       return;
+    }
+
+    if (queueForService && selectedProvider && regInsuranceStatus === 'active') {
+      const remainingCover = Number(regInsuranceRemainingCover);
+      if (!regInsurancePolicyNumber.trim()) {
+        setRegError('Enter the member / policy ID before confirming active insurance cover.');
+        return;
+      }
+      if (regInsuranceRemainingCover.trim() === '' || !Number.isFinite(remainingCover) || remainingCover < 0) {
+        setRegError('Enter the remaining cover amount reported by the insurer (enter 0 if exhausted).');
+        return;
+      }
+      if (regInsuranceValidThrough && regInsuranceValidThrough < new Date().toISOString().slice(0, 10)) {
+        setRegError('The cover expiry date has passed. Record the policy as inactive or verify it again.');
+        return;
+      }
     }
 
     const fullName = `${first} ${last}`.trim();
@@ -667,7 +731,24 @@ export default function NurseTriage({
       consentSmsReminders: regConsentSms
     };
 
-    const created = onRegisterPatient(patientPayload);
+    const insuranceVerification = selectedProvider
+      ? {
+          status: regInsuranceStatus,
+          checkedAt: new Date().toISOString(),
+          checkedBy: recordedByName,
+          policyNumber: regInsurancePolicyNumber.trim() || undefined,
+          validThrough: regInsuranceValidThrough || undefined,
+          remainingCoverAmount:
+            regInsuranceStatus === 'active' && regInsuranceRemainingCover.trim() !== ''
+              ? Number(regInsuranceRemainingCover)
+              : undefined,
+          reference: regInsuranceReference.trim() || undefined
+        } satisfies InsuranceVerification
+      : undefined;
+    const created = onRegisterPatient(
+      patientPayload,
+      queueForService ? insuranceVerification : undefined
+    );
 
     const resolvedPatient: Patient = created || {
       ...patientPayload,
@@ -692,6 +773,85 @@ export default function NurseTriage({
         ? `${resolvedPatient.name} (${resolvedPatient.id}) registered and routed to ${destLabels[regDestinationQueue]}${resolvedPatient.queueNumber ? ` · Queue #${resolvedPatient.queueNumber}` : ''}.`
         : `${resolvedPatient.name} (${resolvedPatient.id}) registered to clinic directory.`
     );
+  };
+
+  const completePatientCheckIn = (
+    patient: Patient,
+    options?: { destinationQueue?: DestinationQueue; visitType?: VisitType; priority?: VisitPriority },
+    insuranceVerification?: InsuranceVerification
+  ) => {
+    onInitiateTriage(patient.id, { ...options, insuranceVerification });
+    setSelectedPatientId(patient.id);
+  };
+
+  const requestPatientCheckIn = (
+    patientId: string,
+    options?: { destinationQueue?: DestinationQueue; visitType?: VisitType; priority?: VisitPriority },
+    origin: 'existing' | 'possible_duplicate' = 'existing'
+  ) => {
+    const patient = patients.find(item => item.id === patientId);
+    if (!patient) return;
+
+    if (patient.insuranceProviderId && patient.insuranceProviderId !== 'INS-CASH' && patient.insuranceProviderId !== 'cash') {
+      setCheckInInsuranceStatus('unverified');
+      setCheckInInsurancePolicyNumber(patient.insurancePolicyNumber || '');
+      setCheckInInsuranceValidThrough('');
+      setCheckInInsuranceRemainingCover('');
+      setCheckInInsuranceReference('');
+      setPendingInsuranceCheckIn({ patient, options, origin });
+      return;
+    }
+
+    completePatientCheckIn(patient, options);
+    if (origin === 'possible_duplicate') {
+      const target = { ...patient, destinationQueue: options?.destinationQueue || 'consultation' };
+      setJustRegisteredPatient(target);
+      setRegStep(2);
+      resetRegistrationForm(true);
+      setRegMessage(`Existing patient ${target.name} (${target.id}) routed to the queue.`);
+    }
+  };
+
+  const confirmInsuranceCheckIn = () => {
+    if (!pendingInsuranceCheckIn) return;
+    const { patient, options, origin } = pendingInsuranceCheckIn;
+    const remainingCover = Number(checkInInsuranceRemainingCover);
+    if (checkInInsuranceStatus === 'active') {
+      if (!checkInInsurancePolicyNumber.trim()) {
+        setRegError('Enter the member / policy ID before confirming active insurance cover.');
+        return;
+      }
+      if (checkInInsuranceRemainingCover.trim() === '' || !Number.isFinite(remainingCover) || remainingCover < 0) {
+        setRegError('Enter the remaining cover amount reported by the insurer (enter 0 if exhausted).');
+        return;
+      }
+      if (checkInInsuranceValidThrough && checkInInsuranceValidThrough < new Date().toISOString().slice(0, 10)) {
+        setRegError('The cover expiry date has passed. Record the policy as inactive or verify it again.');
+        return;
+      }
+    }
+
+    const insuranceVerification: InsuranceVerification = {
+      status: checkInInsuranceStatus,
+      checkedAt: new Date().toISOString(),
+      checkedBy: recordedByName,
+      policyNumber: checkInInsurancePolicyNumber.trim() || undefined,
+      validThrough: checkInInsuranceValidThrough || undefined,
+      remainingCoverAmount:
+        checkInInsuranceStatus === 'active' ? remainingCover : undefined,
+      reference: checkInInsuranceReference.trim() || undefined
+    };
+    completePatientCheckIn(patient, options, insuranceVerification);
+    setPendingInsuranceCheckIn(null);
+    setRegError('');
+
+    if (origin === 'possible_duplicate') {
+      const target = { ...patient, destinationQueue: options?.destinationQueue || 'consultation' };
+      setJustRegisteredPatient(target);
+      setRegStep(2);
+      resetRegistrationForm(true);
+      setRegMessage(`Existing patient ${target.name} (${target.id}) routed to the queue.`);
+    }
   };
 
   const recordedVitalsCount = [bpSys, bpDia, temp, heartRate, spo2, respRate, weight].filter(
@@ -1110,16 +1270,15 @@ export default function NurseTriage({
                   size="sm"
                   variant="primary"
                   onClick={() => {
-                    const queued = onInitiateTriage(possibleDuplicate.id, {
-                      destinationQueue: regDestinationQueue,
-                      visitType: 'Follow-up',
-                      priority: regPriority
-                    });
-                    const target = queued || { ...possibleDuplicate, destinationQueue: regDestinationQueue, priority: regPriority };
-                    setJustRegisteredPatient(target);
-                    setRegStep(2);
-                    resetRegistrationForm(true);
-                    setRegMessage(`Existing patient ${target.name} (${target.id}) routed to queue${target.queueNumber ? ` · #${target.queueNumber}` : ''}.`);
+                    requestPatientCheckIn(
+                      possibleDuplicate.id,
+                      {
+                        destinationQueue: regDestinationQueue,
+                        visitType: 'Follow-up',
+                        priority: regPriority
+                      },
+                      'possible_duplicate'
+                    );
                   }}
                 >
                   <ArrowRight className="w-3 h-3 mr-1" />
@@ -1589,7 +1748,13 @@ export default function NurseTriage({
                         {filteredSchemeProviders.length > 0 ? (
                           <Select
                             value={regInsuranceProviderId}
-                            onChange={(e) => setRegInsuranceProviderId(e.target.value)}
+                            onChange={(e) => {
+                              setRegInsuranceProviderId(e.target.value);
+                              setRegInsuranceStatus('unverified');
+                              setRegInsuranceValidThrough('');
+                              setRegInsuranceRemainingCover('');
+                              setRegInsuranceReference('');
+                            }}
                           >
                             {filteredSchemeProviders.map(prov => (
                               <option key={prov.id} value={prov.id}>
@@ -1620,6 +1785,72 @@ export default function NurseTriage({
                     </div>
                   </div>
 
+                  {selectedProvider && (
+                    <div className="rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-slate-800 p-3 space-y-2">
+                      <div className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-200">
+                        <ShieldCheck className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                        <p>
+                          Verify membership with the insurer, then record the reported status and remaining cover.
+                          Unverified or inactive policies will be billed as patient-pay.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-12 gap-2">
+                        <div className="col-span-12 sm:col-span-4">
+                          <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-0.5">
+                            Verification status
+                          </label>
+                          <Select
+                            value={regInsuranceStatus}
+                            onChange={(e) => setRegInsuranceStatus(e.target.value as InsuranceVerificationStatus)}
+                          >
+                            <option value="unverified">Not verified</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive / not eligible</option>
+                          </Select>
+                        </div>
+                        {regInsuranceStatus === 'active' && (
+                          <>
+                            <div className="col-span-12 sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-0.5">
+                                Remaining cover ({currency}) *
+                              </label>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                required
+                                value={regInsuranceRemainingCover}
+                                onChange={(e) => setRegInsuranceRemainingCover(e.target.value)}
+                                placeholder="Enter 0 if exhausted"
+                              />
+                            </div>
+                            <div className="col-span-12 sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-0.5">
+                                Cover valid through
+                              </label>
+                              <Input
+                                type="date"
+                                value={regInsuranceValidThrough}
+                                onChange={(e) => setRegInsuranceValidThrough(e.target.value)}
+                              />
+                            </div>
+                          </>
+                        )}
+                        <div className="col-span-12">
+                          <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-0.5">
+                            Insurer verification reference / notes
+                          </label>
+                          <Input
+                            type="text"
+                            value={regInsuranceReference}
+                            onChange={(e) => setRegInsuranceReference(e.target.value)}
+                            placeholder="Portal reference, call reference, or brief notes"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Registration is free; service charges are shown and billed by the relevant clinic. */}
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
@@ -1636,12 +1867,13 @@ export default function NurseTriage({
                       </div>
                       <div className="font-bold text-teal-700 dark:text-teal-300">
                         {currency} {billingSummary.consultFee.toLocaleString()}
-                        {billingSummary.copayPercent < 100 && (
-                          <span className="ml-1 text-[10px] text-slate-500 dark:text-slate-400">
-                            (Copay: {currency} {billingSummary.patientConsultPayable.toLocaleString()})
-                          </span>
-                        )}
                       </div>
+                      {selectedProvider && (
+                        <p className="text-[10px] text-slate-600 dark:text-slate-300">
+                          Patient pays {currency} {billingSummary.patientConsultPayable.toLocaleString()} ·
+                          insurer share {currency} {billingSummary.insurerConsultPayable.toLocaleString()}
+                        </p>
+                      )}
                       <p className="text-[10px] text-slate-500 dark:text-slate-400">
                         Registration is free. This service fee is billed only if an OPD consultation is provided.
                       </p>
@@ -1849,7 +2081,7 @@ export default function NurseTriage({
                             type="button"
                             onClick={() => {
                               if (!isAlreadyInQueue) {
-                                onInitiateTriage(patient.id);
+                                requestPatientCheckIn(patient.id);
                               }
                               selectTriagePatient(patient.id);
                               setSubmittedSearchQuery('');
@@ -2804,8 +3036,7 @@ export default function NurseTriage({
           clinicName={clinicName}
           initialSearchQuery={initialSearchQuery}
           onInitiateTriage={(patientId) => {
-            onInitiateTriage(patientId);
-            setSelectedPatientId(patientId);
+            requestPatientCheckIn(patientId);
           }}
           onOpenPatientSticker={handleOpenPatientSticker}
           onNavigateToRegister={() => {
@@ -2820,6 +3051,110 @@ export default function NurseTriage({
         />
       )}
 
+      {pendingInsuranceCheckIn && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3" role="presentation">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="insurance-checkin-title"
+            onSubmit={(event) => {
+              event.preventDefault();
+              confirmInsuranceCheckIn();
+            }}
+            className="w-full max-w-lg space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 shadow-2xl"
+          >
+            <div>
+              <h2 id="insurance-checkin-title" className="font-headline text-base font-bold text-foreground">
+                Verify cover before check-in
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {pendingInsuranceCheckIn.patient.name} · {pendingInsuranceCheckIn.patient.insuranceProviderName ||
+                  insuranceProviders.find(provider => provider.id === pendingInsuranceCheckIn.patient.insuranceProviderId)?.name ||
+                  'Insurance provider'}
+                {' · Policy '}
+                {pendingInsuranceCheckIn.patient.insurancePolicyNumber || 'not recorded'}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              Confirm membership with the insurer. Inactive or unverified cover will be billed to the patient.
+            </div>
+
+            {regError && (
+              <div role="alert" className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
+                {regError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-semibold text-foreground">
+                Verification status
+                <Select
+                  value={checkInInsuranceStatus}
+                  onChange={(event) => setCheckInInsuranceStatus(event.target.value as InsuranceVerificationStatus)}
+                >
+                  <option value="unverified">Not verified</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive / not eligible</option>
+                </Select>
+              </label>
+              <label className="space-y-1 text-xs font-semibold text-foreground">
+                Member / policy ID
+                <Input
+                  value={checkInInsurancePolicyNumber}
+                  onChange={(event) => setCheckInInsurancePolicyNumber(event.target.value)}
+                  placeholder="Member or policy number"
+                />
+              </label>
+              {checkInInsuranceStatus === 'active' && (
+                <>
+                  <label className="space-y-1 text-xs font-semibold text-foreground">
+                    Remaining cover ({currency}) *
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={checkInInsuranceRemainingCover}
+                      onChange={(event) => setCheckInInsuranceRemainingCover(event.target.value)}
+                      placeholder="Enter 0 if exhausted"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-foreground">
+                    Cover valid through
+                    <Input
+                      type="date"
+                      value={checkInInsuranceValidThrough}
+                      onChange={(event) => setCheckInInsuranceValidThrough(event.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              <label className="space-y-1 text-xs font-semibold text-foreground sm:col-span-2">
+                Insurer verification reference / notes
+                <Input
+                  value={checkInInsuranceReference}
+                  onChange={(event) => setCheckInInsuranceReference(event.target.value)}
+                  placeholder="Portal reference, call reference, or brief notes"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 pt-3">
+              <Button type="button" variant="outline" onClick={() => {
+                setPendingInsuranceCheckIn(null);
+                setRegError('');
+              }}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Save verification &amp; check in
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Patient View & ID Sticker Modal (A8 Landscape Print) */}
       <PatientStickerModal
         patient={viewingPatient}
@@ -2830,7 +3165,7 @@ export default function NurseTriage({
         }}
         clinicName={clinicName}
         vitals={vitals}
-        onInitiateTriage={onInitiateTriage}
+        onInitiateTriage={(patientId) => requestPatientCheckIn(patientId)}
       />
     </div>
   );

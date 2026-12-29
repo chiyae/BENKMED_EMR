@@ -450,6 +450,10 @@ export default function ConsultationWorkspace({
     if (!patient.insuranceProviderId || patient.insuranceProviderId === 'INS-CASH') return null;
     return insuranceProviders.find((p) => p.id === patient.insuranceProviderId)?.name || patient.insuranceProviderName || null;
   }, [patient.insuranceProviderId, patient.insuranceProviderName, insuranceProviders]);
+  const patientInsuranceProvider = useMemo(
+    () => insuranceProviders.find(provider => provider.id === patient.insuranceProviderId),
+    [insuranceProviders, patient.insuranceProviderId]
+  );
 
   // Chip styling helper matching exact palette
   const chipClass = (active: boolean, extra = '') =>
@@ -1482,9 +1486,21 @@ export default function ConsultationWorkspace({
                         {item.dispensaryStock > 0
                           ? `${item.dispensaryStock} in stock`
                           : 'out of stock'}
+                        {patientInsuranceProvider && (
+                          item.insuranceCoverage?.[patientInsuranceProvider.id] === 'excluded'
+                            ? ' · NOT COVERED'
+                            : item.insuranceCoverage?.[patientInsuranceProvider.id] === 'covered'
+                              ? ' · covered by insurer'
+                              : ' · insurer default'
+                        )}
                       </option>
                     ))}
                   </select>
+                  {patientInsuranceProvider && selectedStockDrug?.insuranceCoverage?.[patientInsuranceProvider.id] === 'excluded' && (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300" role="status">
+                      {patientInsuranceProvider.name} excludes this medicine; the patient will be billed for the full cost.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="sm:col-span-6 min-w-0">
@@ -1696,7 +1712,12 @@ export default function ConsultationWorkspace({
               )}
 
             <div className="mt-3">
-              {rxList.map((r, idx) => (
+              {rxList.map((r, idx) => {
+                const stockItem = prescribableStock.find(item => item.id === r.drugId);
+                const coverage = patientInsuranceProvider
+                  ? stockItem?.insuranceCoverage?.[patientInsuranceProvider.id]
+                  : undefined;
+                return (
                 <div
                   key={`${r.drugId}-${idx}`}
                   className="flex items-center gap-2.5 px-2.5 py-2 mb-1.5 border border-[#d9dcee] dark:border-[#2c3262] rounded-[8px] bg-[#f0f2fa] dark:bg-[#1b2141]"
@@ -1707,6 +1728,21 @@ export default function ConsultationWorkspace({
                       {r.dosage ? `${r.dosage} · ` : ''}
                       {r.frequency} for {r.duration}
                     </span>
+                    {patientInsuranceProvider && (
+                      <span className={`mt-0.5 inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        coverage === 'excluded'
+                          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                          : coverage === 'covered'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                      }`}>
+                        {coverage === 'excluded'
+                          ? 'Not covered · patient pays'
+                          : coverage === 'covered'
+                            ? 'Covered by insurer'
+                            : 'Provider default · not configured'}
+                      </span>
+                    )}
                     {r.instructions?.startsWith('Allergy override:') && (
                       <span className="block text-[#be123c] dark:text-[#fb7185] text-[12px] font-bold">
                         {r.instructions}
@@ -1723,7 +1759,8 @@ export default function ConsultationWorkspace({
                     ×
                   </button>
                 </div>
-              ))}
+                );
+              })}
 
               {rxList.length === 0 && (
                 <div className="text-[#4a5072] dark:text-[#b4bad6] text-[13px] border border-dashed border-[#b9bfdc] dark:border-[#3a4180] rounded-[8px] p-2.5">

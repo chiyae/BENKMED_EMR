@@ -553,6 +553,9 @@ export default function ClinicSettingsView({
   const [editingMedUnit, setEditingMedUnit] = useState('Tablets');
   const [editingMedThreshold, setEditingMedThreshold] = useState('50');
   const [editingMedTariffs, setEditingMedTariffs] = useState<Record<string, string>>({});
+  const [editingMedCoverage, setEditingMedCoverage] = useState<
+    Record<string, 'provider_default' | 'covered' | 'excluded'>
+  >({});
 
   // Single Lab Test Pricing & Insurance Tariff Editor Modal State
   const [editingLabTariffItem, setEditingLabTariffItem] = useState<{ name: string; price: number } | null>(null);
@@ -1122,6 +1125,16 @@ export default function ClinicSettingsView({
       }
     });
     setEditingMedTariffs(tariffsMap);
+    setEditingMedCoverage(
+      Object.fromEntries(
+        insuranceProviders
+          .filter(provider => provider.id !== 'INS-CASH')
+          .map(provider => [
+            provider.id,
+            med.insuranceCoverage?.[provider.id] || 'provider_default'
+          ])
+      )
+    );
   };
 
   const handleSaveMedicationTariff = (e: React.FormEvent) => {
@@ -1135,6 +1148,11 @@ export default function ClinicSettingsView({
     const parsedCost = !isNaN(rawCost) && rawCost >= 0 ? rawCost : (editingMedicationTariffItem.costPrice ?? 0);
     const parsedThreshold = !isNaN(rawThreshold) && rawThreshold >= 0 ? rawThreshold : editingMedicationTariffItem.minThreshold;
     const finalDispensingUnit = editingMedDispensingUnit.trim() || editingMedUnit.trim() || 'Tablets';
+    const insuranceCoverage = Object.fromEntries(
+      Object.entries(editingMedCoverage)
+        .filter(([, coverage]) => coverage !== 'provider_default')
+        .map(([providerId, coverage]) => [providerId, coverage])
+    ) as InventoryItem['insuranceCoverage'];
 
     const updatedItem: InventoryItem = {
       ...editingMedicationTariffItem,
@@ -1153,7 +1171,8 @@ export default function ClinicSettingsView({
       expiryDate: editingMedExpiryDate.trim() || undefined,
       prescribable: editingMedPrescribable,
       unit: finalDispensingUnit,
-      minThreshold: parsedThreshold
+      minThreshold: parsedThreshold,
+      insuranceCoverage
     };
 
     if (onUpdateInventoryItem) {
@@ -3948,14 +3967,32 @@ export default function ClinicSettingsView({
                         const isCustom = customVal !== undefined && customVal !== '';
 
                         return (
-                          <div key={prov.id} className="flex items-center justify-between px-2.5 py-1.5 bg-[#f4f5fb] dark:bg-[#0b0e1f] rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] text-xs">
+                          <div key={prov.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[#f4f5fb] dark:bg-[#0b0e1f] rounded-[10px] border border-[#d9dcee] dark:border-[#2c3262] text-xs">
                             <div>
                               <p className="font-bold text-[#1a1d33] dark:text-[#e8eaf6] leading-tight">{prov.name}</p>
                               <p className="text-[10px] text-[#4a5072] dark:text-[#b4bad6] font-mono tabular-nums">
                                 Auto (+{prov.defaultMarkupPercent}%): {isCustomCurrencyMode ? (customCurrency.trim() || 'MWK') : currency} {autoTariff.toLocaleString()}
                               </p>
                             </div>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-2">
+                              <label className="flex items-center gap-1 text-[10px] text-[#4a5072] dark:text-[#b4bad6]">
+                                Coverage
+                                <select
+                                  aria-label={`${prov.name} medicine coverage`}
+                                  value={editingMedCoverage[prov.id] || 'provider_default'}
+                                  onChange={(e) =>
+                                    setEditingMedCoverage(prev => ({
+                                      ...prev,
+                                      [prov.id]: e.target.value as 'provider_default' | 'covered' | 'excluded'
+                                    }))
+                                  }
+                                  className="max-w-32 rounded-md border border-[#b9bfdc] dark:border-[#3a4180] bg-white dark:bg-[#151a33] px-1.5 py-1 text-[10px] font-semibold text-[#1a1d33] dark:text-[#e8eaf6]"
+                                >
+                                  <option value="provider_default">Provider default</option>
+                                  <option value="covered">Covered</option>
+                                  <option value="excluded">Not covered</option>
+                                </select>
+                              </label>
                               <input
                                 type="number"
                                 step="any"

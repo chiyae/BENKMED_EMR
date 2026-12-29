@@ -1611,7 +1611,24 @@ export default function BillingFinance({
                         <tbody className="divide-y divide-[#d9dcee] dark:divide-[#2c3262]">
                           {currentInvoice.items.map((it, idx) => (
                             <tr key={`${it.id}-${idx}`}>
-                              <td className="py-2.5 pr-3 font-medium text-[#1a1d33] dark:text-[#e8eaf6]">{it.description}</td>
+                              <td className="py-2.5 pr-3 font-medium text-[#1a1d33] dark:text-[#e8eaf6]">
+                                <div>{it.description}</div>
+                                {it.type === 'pharmacy' && it.insuranceCoverageStatus && (
+                                  <span className={`mt-1 inline-flex rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    it.insuranceCoverageStatus === 'excluded'
+                                      ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                      : it.insuranceCoverageStatus === 'covered'
+                                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                      : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                                  }`}>
+                                    {it.insuranceCoverageStatus === 'excluded'
+                                      ? 'Not covered · patient pays'
+                                      : it.insuranceCoverageStatus === 'covered'
+                                      ? 'Covered by insurer'
+                                      : 'Provider default · not configured'}
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-2.5 px-3 text-right tabular-nums text-[#4a5072] dark:text-[#b4bad6]">{it.qty}</td>
                               <td className="py-2.5 px-3 text-right tabular-nums text-[#4a5072] dark:text-[#b4bad6]">{currency} {it.price.toLocaleString()}</td>
                               <td className="py-2.5 pl-3 text-right font-semibold tabular-nums text-[#1a1d33] dark:text-[#e8eaf6]">

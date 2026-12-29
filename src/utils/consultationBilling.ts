@@ -1,5 +1,5 @@
-import type { InsuranceProvider, Invoice, InvoiceItem } from '../types';
-import { calculateCopayAndClaim } from './tariffEngine';
+import type { InsuranceProvider, InsuranceVerification, Invoice, InvoiceItem } from '../types';
+import { allocateInsuranceCoverage } from './insuranceCoverage';
 
 interface ConsultationInvoiceInput {
   id: string;
@@ -12,6 +12,9 @@ interface ConsultationInvoiceInput {
   insuranceProviderName?: string;
   insurancePolicyNumber?: string;
   insuranceProvider: InsuranceProvider | null;
+  insuranceVerification?: InsuranceVerification;
+  remainingCoverAmount?: number;
+  encounterId?: string;
 }
 
 export function createConsultationInvoice({
@@ -24,11 +27,19 @@ export function createConsultationInvoice({
   insuranceProviderId,
   insuranceProviderName,
   insurancePolicyNumber,
-  insuranceProvider
+  insuranceProvider,
+  insuranceVerification,
+  remainingCoverAmount,
+  encounterId
 }: ConsultationInvoiceInput): Invoice {
-  const items = [consultationItem, ...prescriptionItems];
+  const allocation = allocateInsuranceCoverage(
+    [consultationItem, ...prescriptionItems],
+    insuranceProvider,
+    insuranceVerification,
+    remainingCoverAmount
+  );
+  const items = allocation.items;
   const totalAmount = items.reduce((total, item) => total + item.price * item.qty, 0);
-  const split = calculateCopayAndClaim(totalAmount, insuranceProvider);
 
   return {
     id,
@@ -40,11 +51,12 @@ export function createConsultationInvoice({
     paidAmount: 0,
     status: totalAmount > 0 ? 'unpaid' : 'paid',
     createdAt,
+    encounterId,
     insuranceProviderId,
     insuranceProviderName,
     insurancePolicyNumber,
-    insuranceClaimAmount: split.claimAmount,
-    patientCopayAmount: split.copayAmount,
-    claimStatus: split.isCovered ? 'pending' : 'not_applicable'
+    insuranceClaimAmount: allocation.insuranceClaimAmount,
+    patientCopayAmount: allocation.patientCopayAmount,
+    claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
   };
 }

@@ -120,6 +120,7 @@ export const encountersTable = pgTable('encounters', {
   status: text('status').notNull().default('active'), // e.g., 'checked_in', 'in_progress', 'completed', 'discharged'
   checkInTime: timestamp('check_in_time').defaultNow().notNull(),
   checkOutTime: timestamp('check_out_time'),
+  insuranceVerification: jsonb('insurance_verification'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_encounters_patient_id').on(t.patientId),
@@ -250,6 +251,7 @@ export const inventoryItemsTable = pgTable('inventory_items', {
   composition: text('composition'),
   interactions: text('interactions'),
   insuranceTariffs: jsonb('insurance_tariffs'),
+  insuranceCoverage: jsonb('insurance_coverage'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_inventory_code').on(t.code),
@@ -287,6 +289,7 @@ export const invoicesTable = pgTable('invoices', {
   discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).default('0'),
   waiverReason: text('waiver_reason'),
   department: text('department'),
+  encounterId: text('encounter_id'),
   paymentMethod: text('payment_method'),
   dueDate: timestamp('due_date'),
   guarantorName: text('guarantor_name'),

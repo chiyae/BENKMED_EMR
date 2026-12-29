@@ -33,6 +33,18 @@ export interface InsuranceProvider {
   customTariffs?: Record<string, number>; // Maps item code/ID or category to specific fixed tariff price
 }
 
+export type InsuranceVerificationStatus = 'active' | 'inactive' | 'unverified';
+
+export interface InsuranceVerification {
+  status: InsuranceVerificationStatus;
+  checkedAt: string;
+  checkedBy: string;
+  policyNumber?: string;
+  validThrough?: string;
+  remainingCoverAmount?: number;
+  reference?: string;
+}
+
 export type PaymentMethodCategory = 'cash' | 'mobile_money' | 'card' | 'bank_transfer' | 'insurance_copay' | 'cheque' | 'other';
 
 export interface PaymentMethodConfig {
@@ -286,6 +298,7 @@ export interface Encounter {
   status: 'active' | 'checked_in' | 'in_progress' | 'completed' | 'discharged';
   checkInTime: string;
   checkOutTime?: string;
+  insuranceVerification?: InsuranceVerification;
 }
 
 export interface Vitals {
@@ -407,6 +420,7 @@ export interface InventoryItem {
   composition?: string;                 // Active ingredients & composition breakdown
   interactions?: string;                // Possible drug/food interactions & cautions
   insuranceTariffs?: Record<string, number>; // Maps providerId to custom tariff price
+  insuranceCoverage?: Record<string, 'covered' | 'excluded'>;
   customTariffs?: Record<string, number>;
 }
 
@@ -434,6 +448,7 @@ export interface InvoiceItem {
   tariffAdjustment?: number; // Price difference or percentage adjustment
   insuranceCoveredAmount?: number; // Portion covered by insurer
   patientCopayAmount?: number; // Portion payable by patient
+  insuranceCoverageStatus?: 'covered' | 'excluded' | 'provider_default';
 }
 
 export interface PaymentInstallment {
@@ -457,6 +472,7 @@ export interface Invoice {
   discountAmount?: number;
   waiverReason?: string;
   department?: 'opd' | 'art' | 'fp' | 'otc';
+  encounterId?: string;
   paymentMethod?: string;
   dueDate?: string;
   guarantorName?: string;

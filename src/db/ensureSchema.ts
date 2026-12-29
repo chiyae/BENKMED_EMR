@@ -7,6 +7,8 @@ let consultationColumnsEnsured = false;
 let consultationColumnsPromise: Promise<void> | null = null;
 let artAccessFeeColumnEnsured = false;
 let artAccessFeeColumnPromise: Promise<void> | null = null;
+let insuranceCoverageColumnsEnsured = false;
+let insuranceCoverageColumnsPromise: Promise<void> | null = null;
 
 /**
  * Ensures additive columns introduced after initial deployment exist on
@@ -85,4 +87,28 @@ export async function ensureArtAccessFeeColumn(): Promise<void> {
   })();
 
   return artAccessFeeColumnPromise;
+}
+
+export async function ensureInsuranceCoverageColumns(): Promise<void> {
+  if (insuranceCoverageColumnsEnsured) return;
+  if (insuranceCoverageColumnsPromise) return insuranceCoverageColumnsPromise;
+
+  insuranceCoverageColumnsPromise = (async () => {
+    try {
+      await db.execute(
+        sql.raw(`ALTER TABLE "encounters" ADD COLUMN IF NOT EXISTS "insurance_verification" jsonb;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "insurance_coverage" jsonb;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "encounter_id" text;`)
+      );
+      insuranceCoverageColumnsEnsured = true;
+    } finally {
+      insuranceCoverageColumnsPromise = null;
+    }
+  })();
+
+  return insuranceCoverageColumnsPromise;
 }
