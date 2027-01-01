@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Patient, Vitals, Consultation, LabTest, Prescription, InventoryItem, PrescriptionItem, ConsultationDraft, InsuranceProvider, ClinicSettings } from '../types';
+import { Patient, Vitals, Consultation, LabTest, Prescription, InventoryItem, PrescriptionItem, ConsultationDraft, InsuranceProvider, ClinicSettings, ClinicalServiceItem } from '../types';
 import PrescriptionPrintModal, { DoctorPrintDocType } from './PrescriptionPrintModal';
 import LabReportPrintModal from './LabReportPrintModal';
 import PatientHistoryView from './PatientHistoryView';
@@ -35,7 +35,8 @@ interface DoctorConsultProps {
   clinicSettings?: ClinicSettings;
   onAddConsultation: (
     consultation: Omit<Consultation, 'id' | 'consultedAt'>,
-    prescribedDrugs?: PrescriptionItem[]
+    prescribedDrugs?: PrescriptionItem[],
+    orderedProcedures?: ClinicalServiceItem[]
   ) => void;
   currentUserName?: string;
   onCancelConsultationQueue?: (patientId: string) => void;
@@ -211,6 +212,10 @@ export default function DoctorConsult({
       price: c.price,
     }));
   }, [clinicSettings?.customLabTests]);
+  const availableProcedures = useMemo(
+    () => clinicSettings?.customProcedures?.filter((procedure) => procedure.category === 'procedure') || [],
+    [clinicSettings?.customProcedures]
+  );
 
   return (
     <div className="space-y-6">
@@ -638,6 +643,7 @@ export default function DoctorConsult({
           symptomsList={symptomsList}
           diagnosesList={diagnosesList}
           availableLabs={mergedAvailableLabs}
+          availableProcedures={availableProcedures}
           existingDraft={
             editingConsultation
               ? editingDraft
@@ -704,6 +710,7 @@ export default function DoctorConsult({
                     sickOffDays: payload.sickOffDays,
                     notes: payload.notes,
                     prescribedDrugs: payload.prescribedDrugs,
+                    orderedProcedures: payload.orderedProcedures,
                   },
                   payload.orderedLabTests
                 );
@@ -728,7 +735,7 @@ export default function DoctorConsult({
                 consultedBy: currentUserName || 'Not recorded',
                 labTestIds: [],
                 price: consultationFee,
-              }, payload.prescribedDrugs);
+              }, payload.prescribedDrugs, payload.orderedProcedures);
 
               onClearConsultationDraft?.(currentPatient.id);
             }

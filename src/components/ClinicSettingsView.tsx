@@ -177,6 +177,9 @@ export default function ClinicSettingsView({
   const [clinicPhone, setClinicPhone] = useState(settings.clinicPhone || '');
   const [clinicEmail, setClinicEmail] = useState(settings.clinicEmail || '');
   const [clinicTagline, setClinicTagline] = useState(settings.clinicTagline || '');
+  const [opdBillingMode, setOpdBillingMode] = useState(
+    settings.opdBillingMode || 'consolidated'
+  );
   const [consultationFee, setConsultationFee] = useState<string>(
     settings.defaultConsultationFee !== undefined ? settings.defaultConsultationFee.toString() : '1500'
   );
@@ -1411,6 +1414,10 @@ export default function ClinicSettingsView({
     }
   }, [settings.customLabTests]);
 
+  useEffect(() => {
+    setOpdBillingMode(settings.opdBillingMode || 'consolidated');
+  }, [settings.opdBillingMode]);
+
   const handleSaveGeneral = (e: React.FormEvent) => {
     e.preventDefault();
     const finalName = clinicName.trim() || 'MediCore OPD Clinic';
@@ -1437,6 +1444,7 @@ export default function ClinicSettingsView({
       defaultConsultationFee: parsedConsultFee,
       defaultRegistrationFee: 0,
       defaultArtAccessFee: parsedArtAccessFee,
+      opdBillingMode,
       customConsultationServices: consultationServices,
       customProcedures: clinicalProcedures
     });
@@ -1786,6 +1794,26 @@ export default function ClinicSettingsView({
               </div>
             </div>
 
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-2">
+            <label htmlFor="opd-billing-mode" className="block text-xs font-bold text-foreground">
+              Outpatient billing workflow
+            </label>
+            <select
+              id="opd-billing-mode"
+              value={opdBillingMode}
+              onChange={event => setOpdBillingMode(event.target.value as typeof opdBillingMode)}
+              className="w-full max-w-xl rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-foreground"
+            >
+              <option value="consolidated">One consolidated bill at the end of the visit</option>
+              <option value="station_by_station">Bill services at each station</option>
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Consolidated bills gather consultation, laboratory, procedure, and medicine charges into one bill.
+              The cashier can settle it after the patient finishes the stations and before medicines are collected.
+              Station billing creates separate bills as services are provided.
+            </p>
           </div>
 
           {/* 4. Standard Quick Fees Card */}

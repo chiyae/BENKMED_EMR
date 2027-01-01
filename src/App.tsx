@@ -26,6 +26,7 @@ import {
   InvoiceItem,
   InsuranceVerification,
   ConsultationDraft,
+  ClinicalServiceItem,
   ClinicSettings,
   StaffUser,
   Vendor,
@@ -57,6 +58,7 @@ import { resolveLabTestParameters } from './utils/labCatalog';
 import { findFamilyPlanningInventoryItem } from './utils/fpInventory';
 import { createConsultationInvoice } from './utils/consultationBilling';
 import { allocateInsuranceCoverage, getRemainingEncounterCover } from './utils/insuranceCoverage';
+import { mergeEncounterInvoice } from './utils/invoiceMerge';
 import { getArtAccessFee } from './utils/artBilling';
 import { displayStaffName } from './utils/displayStaffName';
 import { canUserAccessModule, getUserAllowedModules } from './utils/accessControl';
@@ -1598,6 +1600,116 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     setConsultationDrafts(prev => prev.filter(d => d.patientId !== patientId));
   };
 
+  const getEncounterBillingMode = (encounter?: Encounter) =>
+    encounter?.billingMode ?? clinicSettings.opdBillingMode ?? 'consolidated';
+
+  const findEncounterInvoice = (
+    encounter: Encounter | undefined,
+    mode: NonNullable<ClinicSettings['opdBillingMode']>,
+    station: NonNullable<Invoice['billingStation']>
+  ) => {
+    if (!encounter) return undefined;
+    const encounterInvoices = invoices.filter(invoice =>
+      invoice.encounterId === encounter.id &&
+      invoice.department === 'opd' &&
+      invoice.status !== 'voided'
+    );
+    if (mode === 'consolidated') return encounterInvoices[0];
+    return encounterInvoices.find(invoice => {
+      if (invoice.billingStation) return invoice.billingStation === station;
+      if (station === 'consultation') {
+        return invoice.items.some(item => item.type === 'consultation') &&
+          invoice.items.every(item => item.type === 'consultation' || item.type === 'pharmacy');
+      }
+      if (station === 'laboratory') {
+        return invoice.items.length > 0 && invoice.items.every(item => item.type === 'lab');
+      }
+      return false;
+    });
+  };
+
+  const getOrCreateOpdEncounter = (patientId: string, destinationQueue: DestinationQueue): Encounter | undefined => {
+    const existing = encounters
+      .filter(encounter => encounter.patientId === patientId && encounter.status === 'in_progress')
+      .sort((a, b) => Date.parse(b.checkInTime) - Date.parse(a.checkInTime))[0];
+    if (existing) return existing;
+
+    const timestamp = new Date().toISOString();
+    const created: Encounter = {
+      id: `ENC-${Date.now()}`,
+      patientId,
+      type: 'OPD',
+      checkInTime: timestamp,
+      status: 'in_progress',
+      destinationQueue,
+      billingMode: clinicSettings.opdBillingMode || 'consolidated'
+    };
+    setEncounters(previous => [...previous, created]);
+    trackedSync('/api/entity/encounters', {
+      method: 'POST',
+      body: JSON.stringify(created)
+    }, 'create outpatient billing encounter');
+    return created;
+  };
+
+  const closeEncounter = (encounterId: string | undefined) => {
+    if (!encounterId) return;
+    const encounter = encounters.find(item => item.id === encounterId);
+    if (!encounter || encounter.status === 'discharged' || encounter.status === 'completed') return;
+    const closed: Encounter = {
+      ...encounter,
+      status: 'discharged',
+      checkOutTime: new Date().toISOString()
+    };
+    setEncounters(previous => previous.map(item => item.id === encounterId ? closed : item));
+    trackedSync('/api/entity/encounters', {
+      method: 'POST',
+      body: JSON.stringify(closed)
+    }, 'close outpatient encounter');
+  };
+
+  const persistEncounterInvoice = (
+    incomingInvoice: Invoice,
+    existingInvoice: Invoice | undefined,
+    options: {
+      billingReady: boolean;
+      billingStation?: Invoice['billingStation'];
+      billingMode: NonNullable<ClinicSettings['opdBillingMode']>;
+      availableCoverAmount?: number;
+    },
+    provider: InsuranceProvider | undefined,
+    encounter: Encounter | undefined
+  ): Invoice => {
+    const mergedInvoice = mergeEncounterInvoice(existingInvoice, incomingInvoice, options);
+    const allocation = allocateInsuranceCoverage(
+      mergedInvoice.items,
+      provider,
+      encounter?.insuranceVerification,
+      options.availableCoverAmount ??
+        getRemainingEncounterCover(encounter, invoices, existingInvoice?.id)
+    );
+    const updatedInvoice: Invoice = {
+      ...mergedInvoice,
+      billingMode: options.billingMode,
+      items: allocation.items,
+      totalAmount: allocation.items.reduce((total, item) => total + item.price * item.qty, 0) -
+        (mergedInvoice.discountAmount || 0),
+      insuranceClaimAmount: allocation.insuranceClaimAmount,
+      patientCopayAmount: allocation.patientCopayAmount,
+      claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
+    };
+
+    setInvoices(previous => existingInvoice
+      ? previous.map(invoice => invoice.id === existingInvoice.id ? updatedInvoice : invoice)
+      : [updatedInvoice, ...previous]
+    );
+    trackedSync('/api/entity/invoices', {
+      method: 'POST',
+      body: JSON.stringify(updatedInvoice)
+    }, existingInvoice ? 'update encounter invoice' : 'save encounter invoice');
+    return updatedInvoice;
+  };
+
   const handleSendToLab = (patientId: string, draft: ConsultationDraft, newlyOrderedLabs: { name: string; price: number }[]) => {
     // 1. Save Consultation Draft
     setConsultationDrafts(prev => {
@@ -1611,8 +1723,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       const nowMs = Date.now();
       const patient = patients.find(p => p.id === patientId);
       const provider = insuranceProviders.find(p => p.id === patient?.insuranceProviderId);
-      const activeEncounter = encounters.find(e => e.patientId === patientId && e.status === 'in_progress')
-        || encounters.find(e => e.patientId === patientId);
+      const activeEncounter = getOrCreateOpdEncounter(patientId, 'consultation');
 
       let currentLength = labTests.length;
       const newOrders: LabTest[] = [];
@@ -1629,6 +1740,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         newOrders.push({
           id: nextId,
           patientId,
+          encounterId: activeEncounter?.id,
           testName: test.name,
           status: 'ordered',
           orderedAt: timestamp,
@@ -1655,68 +1767,38 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         }, 'save lab order');
       });
 
-      const extraPrice = newOrders.reduce((sum, o) => sum + o.price, 0);
-      const existingActiveInv = invoices.find(inv =>
-        inv.patientId === patientId &&
-        (activeEncounter ? inv.encounterId === activeEncounter.id : !inv.encounterId) &&
-        (inv.status === 'unpaid' || inv.status === 'partial')
-      );
-      if (existingActiveInv) {
-        const existingIds = new Set(existingActiveInv.items.map(i => i.id));
-        const filteredNewItems = newLabFeeItems.filter(i => !existingIds.has(i.id));
-        if (filteredNewItems.length > 0) {
-          const updatedItems = [...existingActiveInv.items, ...filteredNewItems];
-          const updatedTotal = updatedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-          const allocation = allocateInsuranceCoverage(
-            updatedItems,
-            provider,
-            activeEncounter?.insuranceVerification,
-            getRemainingEncounterCover(activeEncounter, invoices, existingActiveInv.id)
-          );
-          const updatedInv: Invoice = {
-            ...existingActiveInv,
-            items: allocation.items,
-            totalAmount: updatedTotal,
-            insuranceClaimAmount: allocation.insuranceClaimAmount,
-            patientCopayAmount: allocation.patientCopayAmount,
-            claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
-          };
-          setInvoices(prevInvoices => prevInvoices.map(inv => inv.id === existingActiveInv.id ? updatedInv : inv));
-          trackedSync('/api/entity/invoices', {
-            method: 'POST',
-            body: JSON.stringify(updatedInv)
-          }, 'update invoice with labs');
-        }
-      } else if (patient) {
-        const allocation = allocateInsuranceCoverage(
-          newLabFeeItems,
-          provider,
-          activeEncounter?.insuranceVerification,
-          getRemainingEncounterCover(activeEncounter, invoices)
-        );
-        const createdInv: Invoice = {
-          id: `INV-${nowMs.toString().slice(-6)}`,
+      const billingMode = getEncounterBillingMode(activeEncounter);
+      const station: NonNullable<Invoice['billingStation']> = 'laboratory';
+      const existingInvoice = findEncounterInvoice(activeEncounter, billingMode, station);
+      const existingIds = new Set(existingInvoice?.items.map(item => item.id) || []);
+      const itemsToAdd = newLabFeeItems.filter(item => !existingIds.has(item.id));
+      if (patient && itemsToAdd.length > 0) {
+        const incomingInvoice: Invoice = {
+          id: existingInvoice?.id || `INV-${nowMs.toString().slice(-6)}`,
           patientId,
           patientName: patient.name,
           department: 'opd',
-          items: allocation.items,
-          totalAmount: extraPrice,
+          items: itemsToAdd,
+          totalAmount: itemsToAdd.reduce((sum, item) => sum + item.price * item.qty, 0),
           paidAmount: 0,
           status: 'unpaid',
           createdAt: timestamp,
           encounterId: activeEncounter?.id,
           insuranceProviderId: patient.insuranceProviderId,
           insuranceProviderName: provider?.name,
-          insurancePolicyNumber: activeEncounter?.insuranceVerification?.policyNumber || patient.insurancePolicyNumber,
-          insuranceClaimAmount: allocation.insuranceClaimAmount,
-          patientCopayAmount: allocation.patientCopayAmount,
-          claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
+          insurancePolicyNumber: activeEncounter?.insuranceVerification?.policyNumber || patient.insurancePolicyNumber
         };
-        setInvoices(prev => [createdInv, ...prev]);
-        trackedSync('/api/entity/invoices', {
-          method: 'POST',
-          body: JSON.stringify(createdInv)
-        }, 'save lab invoice');
+        persistEncounterInvoice(
+          incomingInvoice,
+          existingInvoice,
+          {
+            billingReady: billingMode === 'station_by_station',
+            billingStation: billingMode === 'station_by_station' ? station : 'other',
+            billingMode
+          },
+          provider,
+          activeEncounter
+        );
       }
     }
 
@@ -2815,7 +2897,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         visitType: registered.visitType || 'New visit',
         priority: registered.priority || 'routine',
         queueNumber,
-        insuranceVerification
+        insuranceVerification,
+        billingMode: clinicSettings.opdBillingMode || 'consolidated'
       };
       setEncounters(prev => [...prev, encounter]);
       trackedSync('/api/entity/encounters', {
@@ -2875,7 +2958,8 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       visitType,
       priority,
       queueNumber,
-      insuranceVerification: options?.insuranceVerification
+      insuranceVerification: options?.insuranceVerification,
+      billingMode: clinicSettings.opdBillingMode || 'consolidated'
     };
     setEncounters(prev => [...prev, encounter]);
     trackedSync('/api/entity/encounters', {
@@ -3048,29 +3132,15 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   // 3. Doctor: Conduct Consultation
   const handleAddConsultation = (
     consult: Omit<Consultation, 'id' | 'consultedAt'>,
-    prescribedDrugs: PrescriptionItem[] = []
+    prescribedDrugs: PrescriptionItem[] = [],
+    orderedProcedures: ClinicalServiceItem[] = []
   ) => {
     const nextId = `C-${Date.now().toString().slice(-6)}`;
     const timestamp = new Date().toISOString();
     const patient = patients.find(p => p.id === consult.patientId);
     const provider = insuranceProviders.find(p => p.id === patient?.insuranceProviderId);
-    let activeEncounter = encounters.find(e => e.patientId === consult.patientId && e.status === 'in_progress')
-      || encounters.find(e => e.patientId === consult.patientId);
-    if (!activeEncounter) {
-      activeEncounter = {
-        id: `ENC-${Date.now()}`,
-        patientId: consult.patientId,
-        type: 'OPD',
-        checkInTime: timestamp,
-        status: 'in_progress',
-        destinationQueue: 'consultation',
-      };
-      setEncounters(prev => [...prev, activeEncounter!]);
-      trackedSync('/api/entity/encounters', {
-        method: 'POST',
-        body: JSON.stringify(activeEncounter)
-      }, 'create consultation encounter');
-    }
+    const activeEncounter = getOrCreateOpdEncounter(consult.patientId, 'consultation');
+    if (!activeEncounter) return;
     const newPrescriptionId = prescribedDrugs.length > 0
       ? `RX-${Date.now().toString().slice(-6)}`
       : undefined;
@@ -3122,11 +3192,29 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         };
       });
     }
+    const procedureInvoiceItems: InvoiceItem[] = orderedProcedures.map((procedure, index) => {
+      const price = resolveItemTariffPrice(
+        procedure.basePrice,
+        procedure.code,
+        provider,
+        procedure.customTariffs
+      ).price;
+      return {
+        id: `ITEM-${nextId}-PROC-${index}`,
+        description: procedure.name,
+        type: 'procedures',
+        price,
+        qty: 1,
+        insuranceCoverageStatus: 'provider_default',
+        patientCopayAmount: calculateCopayAndClaim(price, provider).copayAmount
+      };
+    });
 
     const newConsultRecord: Consultation = {
       ...consult,
       prescriptionId,
       id: nextId,
+      encounterId: activeEncounter.id,
       consultedAt: timestamp
     };
 
@@ -3136,6 +3224,15 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       body: JSON.stringify({ ...newConsultRecord, encounterId: activeEncounter.id })
     }, 'save consultation');
 
+    const activeLabs = labTests.some(lab =>
+      lab.patientId === consult.patientId &&
+      lab.status === 'ordered' &&
+      (
+        lab.encounterId === activeEncounter.id ||
+        (!lab.encounterId && Date.parse(lab.orderedAt) >= Date.parse(activeEncounter.checkInTime))
+      )
+    );
+    const billingMode = getEncounterBillingMode(activeEncounter);
     if (patient) {
       const baseConsultFee = clinicSettings.defaultConsultationFee !== undefined
         ? clinicSettings.defaultConsultationFee
@@ -3150,13 +3247,15 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         insuranceCoverageStatus: 'provider_default',
         patientCopayAmount: calculateCopayAndClaim(finalConsultFee, provider).copayAmount
       };
-      const invoice = createConsultationInvoice({
+      const isConsolidatedBilling = billingMode === 'consolidated';
+      const incomingInvoice = createConsultationInvoice({
         id: `INV-${nextId}`,
         patientId: consult.patientId,
         patientName: patient.name,
         createdAt: timestamp,
         consultationItem,
-        prescriptionItems: prescriptionInvoiceItems,
+        prescriptionItems: isConsolidatedBilling ? prescriptionInvoiceItems : [],
+        procedureItems: procedureInvoiceItems,
         insuranceProviderId: patient.insuranceProviderId,
         insuranceProviderName: provider?.name,
         insurancePolicyNumber: activeEncounter.insuranceVerification?.policyNumber || patient.insurancePolicyNumber,
@@ -3165,15 +3264,68 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         remainingCoverAmount: getRemainingEncounterCover(activeEncounter, invoices),
         encounterId: activeEncounter.id
       });
-      setInvoices(prev => [invoice, ...prev]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(invoice)
-      }, 'save consultation and prescription invoice');
+      const station: NonNullable<Invoice['billingStation']> = 'consultation';
+      const existingInvoice = findEncounterInvoice(activeEncounter, billingMode, station);
+      const savedConsultationInvoice = persistEncounterInvoice(
+        incomingInvoice,
+        existingInvoice,
+        {
+          billingReady: billingMode === 'station_by_station' || !activeLabs,
+          billingStation: billingMode === 'station_by_station' ? station : 'other',
+          billingMode
+        },
+        provider,
+        activeEncounter
+      );
+
+      if (!isConsolidatedBilling && prescriptionInvoiceItems.length > 0) {
+        const pharmacyStation: NonNullable<Invoice['billingStation']> = 'pharmacy';
+        const existingPharmacyInvoice = findEncounterInvoice(activeEncounter, billingMode, pharmacyStation);
+        const priorConsultationClaim = existingInvoice?.insuranceClaimAmount ?? 0;
+        const addedConsultationClaim = Math.max(
+          0,
+          (savedConsultationInvoice.insuranceClaimAmount ?? 0) - priorConsultationClaim
+        );
+        const remainingForPharmacy = Math.max(
+          0,
+          (getRemainingEncounterCover(activeEncounter, invoices, existingPharmacyInvoice?.id) ?? 0) -
+            addedConsultationClaim
+        );
+        const pharmacyTotal = prescriptionInvoiceItems.reduce(
+          (total, item) => total + item.price * item.qty,
+          0
+        );
+        const pharmacyInvoice: Invoice = {
+          id: existingPharmacyInvoice?.id || `INV-${newPrescriptionId}`,
+          patientId: consult.patientId,
+          patientName: patient.name,
+          department: 'opd',
+          items: prescriptionInvoiceItems,
+          totalAmount: pharmacyTotal,
+          paidAmount: 0,
+          status: pharmacyTotal > 0 ? 'unpaid' : 'paid',
+          createdAt: timestamp,
+          encounterId: activeEncounter.id,
+          insuranceProviderId: patient.insuranceProviderId,
+          insuranceProviderName: provider?.name,
+          insurancePolicyNumber: activeEncounter.insuranceVerification?.policyNumber || patient.insurancePolicyNumber
+        };
+        persistEncounterInvoice(
+          pharmacyInvoice,
+          existingPharmacyInvoice,
+          {
+            billingReady: true,
+            billingStation: pharmacyStation,
+            billingMode,
+            availableCoverAmount: remainingForPharmacy
+          },
+          provider,
+          activeEncounter
+        );
+      }
     }
 
     if (patient) {
-      const activeLabs = labTests.some(l => l.patientId === patient.id && l.status === 'ordered');
       const nextStatus = activeLabs ? ('waiting_lab' as const) : ('waiting_billing' as const);
       const updatedPatient: Patient = { ...patient, status: nextStatus };
       setPatients(prev => prev.map(p => p.id === patient.id ? updatedPatient : p));
@@ -3202,6 +3354,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         checkInTime: timestamp,
         status: 'in_progress',
         destinationQueue: 'consultation',
+        billingMode: clinicSettings.opdBillingMode || 'consolidated'
       };
       activeEncounter = newEncounter;
       setEncounters((previous) => [...previous, newEncounter]);
@@ -3254,8 +3407,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const timestamp = new Date().toISOString();
     const patient = patients.find(p => p.id === patientId);
     const provider = insuranceProviders.find(p => p.id === patient?.insuranceProviderId);
-    const activeEncounter = encounters.find(e => e.patientId === patientId && e.status === 'in_progress')
-      || encounters.find(e => e.patientId === patientId);
+    const activeEncounter = getOrCreateOpdEncounter(patientId, 'labs');
     const resolvedPrice = resolveItemTariffPrice(price, testName, provider).price;
 
     const params = resolveLabTestParameters(testName, clinicSettings.customLabTests);
@@ -3263,6 +3415,7 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const newLabOrder: LabTest = {
       id: nextId,
       patientId,
+      encounterId: activeEncounter?.id,
       testName,
       status: 'ordered',
       orderedAt: timestamp,
@@ -3286,46 +3439,16 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       insuranceCoverageStatus: 'provider_default'
     };
 
-    const existingInv = invoices.find(inv =>
-      inv.patientId === patientId &&
-      (activeEncounter ? inv.encounterId === activeEncounter.id : !inv.encounterId) &&
-      (inv.status === 'unpaid' || inv.status === 'partial')
-    );
-    if (existingInv) {
-      const updatedItems = [...existingInv.items, newLabFeeItem];
-      const updatedTotal = existingInv.totalAmount + resolvedPrice;
-      const allocation = allocateInsuranceCoverage(
-        updatedItems,
-        provider,
-        activeEncounter?.insuranceVerification,
-        getRemainingEncounterCover(activeEncounter, invoices, existingInv.id)
-      );
-      const updatedInv: Invoice = {
-        ...existingInv,
-        items: allocation.items,
-        totalAmount: updatedTotal,
-        insuranceClaimAmount: allocation.insuranceClaimAmount,
-        patientCopayAmount: allocation.patientCopayAmount,
-        claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
-      };
-      setInvoices(prev => prev.map(inv => inv.id === existingInv.id ? updatedInv : inv));
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(updatedInv)
-      }, 'update lab invoice');
-    } else if (patient) {
-      const allocation = allocateInsuranceCoverage(
-        [newLabFeeItem],
-        provider,
-        activeEncounter?.insuranceVerification,
-        getRemainingEncounterCover(activeEncounter, invoices)
-      );
-      const newInv: Invoice = {
-        id: `INV-${Date.now().toString().slice(-6)}`,
+    const billingMode = getEncounterBillingMode(activeEncounter);
+    const station: NonNullable<Invoice['billingStation']> = 'laboratory';
+    const existingInvoice = findEncounterInvoice(activeEncounter, billingMode, station);
+    if (patient && !existingInvoice?.items.some(item => item.id === newLabFeeItem.id)) {
+      const incomingInvoice: Invoice = {
+        id: existingInvoice?.id || `INV-${Date.now().toString().slice(-6)}`,
         patientId,
         patientName: patient.name,
         department: 'opd',
-        items: allocation.items,
+        items: [newLabFeeItem],
         totalAmount: resolvedPrice,
         paidAmount: 0,
         status: 'unpaid',
@@ -3333,16 +3456,19 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
         encounterId: activeEncounter?.id,
         insuranceProviderId: patient.insuranceProviderId,
         insuranceProviderName: provider?.name,
-        insurancePolicyNumber: activeEncounter?.insuranceVerification?.policyNumber || patient.insurancePolicyNumber,
-        insuranceClaimAmount: allocation.insuranceClaimAmount,
-        patientCopayAmount: allocation.patientCopayAmount,
-        claimStatus: allocation.insuranceClaimAmount > 0 ? 'pending' : 'not_applicable'
+        insurancePolicyNumber: activeEncounter?.insuranceVerification?.policyNumber || patient.insurancePolicyNumber
       };
-      setInvoices(prev => [newInv, ...prev]);
-      trackedSync('/api/entity/invoices', {
-        method: 'POST',
-        body: JSON.stringify(newInv)
-      }, 'save new lab invoice');
+      persistEncounterInvoice(
+        incomingInvoice,
+        existingInvoice,
+        {
+          billingReady: billingMode === 'station_by_station',
+          billingStation: billingMode === 'station_by_station' ? station : 'other',
+          billingMode
+        },
+        provider,
+        activeEncounter
+      );
     }
   };
 
@@ -3371,7 +3497,11 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       body: JSON.stringify(updatedTest)
     }, 'save completed lab result');
 
-    const pendingCount = nextTests.filter(t => t.patientId === targetTest.patientId && t.status === 'ordered').length;
+    const pendingCount = nextTests.filter(t =>
+      t.patientId === targetTest.patientId &&
+      t.status === 'ordered' &&
+      (targetTest.encounterId ? t.encounterId === targetTest.encounterId : !t.encounterId)
+    ).length;
     if (pendingCount === 0) {
       const pat = patients.find(p => p.id === targetTest.patientId);
       if (pat) {
@@ -3381,12 +3511,41 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           patientTestsAfter.every(t => t.id.startsWith('L-OTC-') || t.orderedBy?.startsWith('OTC')) &&
           !consultationDrafts.some(d => d.patientId === pat.id);
 
-        const hasPendingPharmacy = prescriptions.some(rx => rx.patientId === pat.id && rx.status === 'pending');
+        const hasPendingPharmacy = prescriptions.some(rx =>
+          rx.patientId === pat.id &&
+          rx.status === 'pending' &&
+          (!targetTest.encounterId || !rx.sourceEncounterId || rx.sourceEncounterId === targetTest.encounterId)
+        );
+        const hasConsultationForEncounter = Boolean(
+          targetTest.encounterId &&
+          consultations.some(consultation => consultation.encounterId === targetTest.encounterId)
+        );
+        const hasConsultationDraft = consultationDrafts.some(draft => draft.patientId === pat.id);
+        const encounterInvoice = invoices.find(invoice =>
+          invoice.encounterId === targetTest.encounterId &&
+          invoice.department === 'opd' &&
+          invoice.status !== 'voided'
+        );
+        const canFinalizeConsolidatedBill = hasConsultationForEncounter || !hasConsultationDraft;
+        if (canFinalizeConsolidatedBill && encounterInvoice?.billingReady === false) {
+          const finalizedInvoice = { ...encounterInvoice, billingReady: true };
+          setInvoices(previous => previous.map(invoice =>
+            invoice.id === finalizedInvoice.id ? finalizedInvoice : invoice
+          ));
+          trackedSync('/api/entity/invoices', {
+            method: 'POST',
+            body: JSON.stringify(finalizedInvoice)
+          }, 'finalize outpatient invoice after laboratory');
+        }
         const nextStatus: Patient['status'] = isOtcOnlyLabFlow
           ? hasPendingPharmacy
             ? 'waiting_pharmacy'
             : 'discharged'
-          : 'waiting_consult';
+          : hasConsultationForEncounter
+            ? 'waiting_billing'
+            : !hasConsultationDraft && encounterInvoice
+              ? 'waiting_billing'
+            : 'waiting_consult';
 
         const updatedPat: Patient = { ...pat, status: nextStatus };
         setPatients(prev => prev.map(p => p.id === pat.id ? updatedPat : p));
@@ -3450,10 +3609,38 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           prevRx.map(p => (p.id === prescriptionId ? { ...p, ...data.prescription, price: Number(data.prescription.price ?? p.price) || 0 } : p))
         );
       }
+      const hasOtherPendingPrescription = prescriptions.some(item =>
+        item.id !== prescriptionId &&
+        item.patientId === rx.patientId &&
+        item.status === 'pending' &&
+        (!rx.sourceEncounterId || !item.sourceEncounterId || item.sourceEncounterId === rx.sourceEncounterId)
+      );
+      const hasUnsettledEncounterInvoice = Boolean(
+        rx.sourceEncounterId &&
+        invoices.some(invoice =>
+          invoice.encounterId === rx.sourceEncounterId &&
+          !['paid', 'deferred', 'voided'].includes(invoice.status)
+        )
+      );
+      if (data.isFullyDispensed && !hasOtherPendingPrescription && !hasUnsettledEncounterInvoice) {
+        closeEncounter(rx.sourceEncounterId);
+      }
       if (data.dischargedPatient) {
+        const updatedPatient = {
+          ...data.dischargedPatient,
+          status: hasUnsettledEncounterInvoice
+            ? 'waiting_billing' as const
+            : hasOtherPendingPrescription
+              ? 'waiting_pharmacy' as const
+              : 'discharged' as const
+        };
         setPatients(prevPat =>
-          prevPat.map(p => (p.id === data.dischargedPatient.id ? { ...p, status: 'discharged' } : p))
+          prevPat.map(p => (p.id === updatedPatient.id ? updatedPatient : p))
         );
+        trackedSync('/api/entity/patients', {
+          method: 'POST',
+          body: JSON.stringify(updatedPatient)
+        }, 'update patient status after dispensing');
       }
       toast.success(data.isFullyDispensed ? 'Prescription dispensed and inventory deducted.' : 'Medication item dispensed.');
       notifyFefoAlerts(data);
@@ -3487,10 +3674,38 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
           prevRx.map(p => (p.id === prescriptionId ? { ...p, ...data.prescription, price: Number(data.prescription.price ?? p.price) || 0 } : p))
         );
       }
+      const hasOtherPendingPrescription = prescriptions.some(item =>
+        item.id !== prescriptionId &&
+        item.patientId === rx.patientId &&
+        item.status === 'pending' &&
+        (!rx.sourceEncounterId || !item.sourceEncounterId || item.sourceEncounterId === rx.sourceEncounterId)
+      );
+      const hasUnsettledEncounterInvoice = Boolean(
+        rx.sourceEncounterId &&
+        invoices.some(invoice =>
+          invoice.encounterId === rx.sourceEncounterId &&
+          !['paid', 'deferred', 'voided'].includes(invoice.status)
+        )
+      );
+      if (data.isFullyDispensed && !hasOtherPendingPrescription && !hasUnsettledEncounterInvoice) {
+        closeEncounter(rx.sourceEncounterId);
+      }
       if (data.dischargedPatient) {
+        const updatedPatient = {
+          ...data.dischargedPatient,
+          status: hasUnsettledEncounterInvoice
+            ? 'waiting_billing' as const
+            : hasOtherPendingPrescription
+              ? 'waiting_pharmacy' as const
+              : 'discharged' as const
+        };
         setPatients(prevPat =>
-          prevPat.map(p => (p.id === data.dischargedPatient.id ? { ...p, status: 'discharged' } : p))
+          prevPat.map(p => (p.id === updatedPatient.id ? updatedPatient : p))
         );
+        trackedSync('/api/entity/patients', {
+          method: 'POST',
+          body: JSON.stringify(updatedPatient)
+        }, 'update patient status after dispensing');
       }
       toast.success(data.isFullyDispensed ? 'Remaining items dispensed cleanly.' : 'Partial dispense recorded and stock updated.');
       notifyFefoAlerts(data);
@@ -3837,6 +4052,10 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     const timestamp = new Date().toISOString();
     const targetInv = invoices.find(i => i.id === invoiceId);
     if (!targetInv) return;
+    if (targetInv.billingReady === false) {
+      toast.warning('This consolidated bill is not ready. Complete the remaining service stations before settlement.');
+      return;
+    }
 
     const discount = Number(discountAmount) || 0;
     const paid = Number(amountPaid) || 0;
@@ -3873,12 +4092,29 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
     }, 'record invoice payment');
 
     if (isFullyPaid) {
-      const hasPendingRx = prescriptions.some(r => r.patientId === targetInv.patientId && r.status === 'pending');
+      const hasPendingRx = prescriptions.some(r =>
+        r.patientId === targetInv.patientId &&
+        r.status === 'pending' &&
+        (!targetInv.encounterId || !r.sourceEncounterId || r.sourceEncounterId === targetInv.encounterId)
+      );
+      const hasUnsettledOtherInvoice = Boolean(
+        targetInv.encounterId &&
+        invoices.some(invoice =>
+          invoice.id !== targetInv.id &&
+          invoice.encounterId === targetInv.encounterId &&
+          !['paid', 'deferred', 'voided'].includes(invoice.status)
+        )
+      );
+      if (!hasPendingRx && !hasUnsettledOtherInvoice) closeEncounter(targetInv.encounterId);
       const targetPatient = patients.find(p => p.id === targetInv.patientId);
       if (targetPatient) {
         const updatedPatient: Patient = {
           ...targetPatient,
-          status: hasPendingRx ? 'waiting_pharmacy' : 'discharged'
+          status: hasUnsettledOtherInvoice
+            ? 'waiting_billing'
+            : hasPendingRx
+              ? 'waiting_pharmacy'
+              : 'discharged'
         };
         setPatients(prevPat => prevPat.map(p => p.id === targetPatient.id ? updatedPatient : p));
         trackedSync('/api/entity/patients', {
@@ -3899,6 +4135,10 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
   ) => {
     const targetInv = invoices.find(i => i.id === invoiceId);
     if (!targetInv) return;
+    if (targetInv.billingReady === false) {
+      toast.warning('This consolidated bill is not ready to defer. Complete the remaining service stations first.');
+      return;
+    }
     const updatedInvoice: Invoice = {
       ...targetInv,
       status: 'deferred',
@@ -3912,6 +4152,36 @@ const sanitizeInventoryList = (items: InventoryItem[]): InventoryItem[] => {
       method: 'POST',
       body: JSON.stringify(updatedInvoice)
     }, 'defer invoice');
+    const hasPendingRx = prescriptions.some(rx =>
+      rx.patientId === targetInv.patientId &&
+      rx.status === 'pending' &&
+      (!targetInv.encounterId || !rx.sourceEncounterId || rx.sourceEncounterId === targetInv.encounterId)
+    );
+    const hasUnsettledOtherInvoice = Boolean(
+      targetInv.encounterId &&
+      invoices.some(invoice =>
+        invoice.id !== targetInv.id &&
+        invoice.encounterId === targetInv.encounterId &&
+        !['paid', 'deferred', 'voided'].includes(invoice.status)
+      )
+    );
+    if (!hasPendingRx && !hasUnsettledOtherInvoice) closeEncounter(targetInv.encounterId);
+    const targetPatient = patients.find(patient => patient.id === targetInv.patientId);
+    if (targetPatient) {
+      const updatedPatient = {
+        ...targetPatient,
+        status: hasUnsettledOtherInvoice
+          ? 'waiting_billing' as const
+          : hasPendingRx
+            ? 'waiting_pharmacy' as const
+            : 'discharged' as const
+      };
+      setPatients(previous => previous.map(patient => patient.id === targetPatient.id ? updatedPatient : patient));
+      trackedSync('/api/entity/patients', {
+        method: 'POST',
+        body: JSON.stringify(updatedPatient)
+      }, 'update patient status after invoice deferral');
+    }
   };
 
   // 11c. Billing: Void Invoice

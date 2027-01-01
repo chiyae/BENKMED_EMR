@@ -185,6 +185,7 @@ export interface ClinicSettings {
   defaultConsultationFee?: number;
   defaultRegistrationFee?: number;
   defaultArtAccessFee?: number;
+  opdBillingMode?: 'consolidated' | 'station_by_station';
   customConsultationServices?: ClinicalServiceItem[];
   customProcedures?: ClinicalServiceItem[];
   customLabTests?: LabCatalogItem[];
@@ -299,6 +300,7 @@ export interface Encounter {
   checkInTime: string;
   checkOutTime?: string;
   insuranceVerification?: InsuranceVerification;
+  billingMode?: 'consolidated' | 'station_by_station';
 }
 
 export interface Vitals {
@@ -321,6 +323,7 @@ export interface Vitals {
 export interface LabTest {
   id: string;
   patientId: string;
+  encounterId?: string;
   testName: string;
   status: 'ordered' | 'completed';
   orderedAt: string;
@@ -473,6 +476,9 @@ export interface Invoice {
   waiverReason?: string;
   department?: 'opd' | 'art' | 'fp' | 'otc';
   encounterId?: string;
+  billingReady?: boolean;
+  billingStation?: 'consultation' | 'laboratory' | 'pharmacy' | 'other';
+  billingMode?: 'consolidated' | 'station_by_station';
   paymentMethod?: string;
   dueDate?: string;
   guarantorName?: string;
@@ -581,6 +587,7 @@ export interface ConsultationDraft {
   diagnosisNotes?: string;
   notes: string;
   prescribedDrugs: PrescriptionItem[];
+  orderedProcedures?: ClinicalServiceItem[];
   diagnosisStatus?: 'Provisional' | 'Confirmed' | 'Ruled out';
   visitType?: 'Consultation' | 'Review' | 'Follow-up';
   sickOffDays?: number;

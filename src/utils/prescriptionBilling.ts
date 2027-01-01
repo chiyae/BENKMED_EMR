@@ -4,7 +4,8 @@ export type PrescriptionBillingState =
   | 'ready'
   | 'not_billed'
   | 'awaiting_payment'
-  | 'awaiting_copay';
+  | 'awaiting_copay'
+  | 'awaiting_other_services';
 
 export interface PrescriptionBillingStatus {
   state: PrescriptionBillingState;
@@ -20,7 +21,7 @@ function lineAmount(price: number, qty: number): number {
 }
 
 function findPrescriptionInvoice(
-  prescription: Pick<Prescription, 'id' | 'patientId' | 'medications'>,
+  prescription: Pick<Prescription, 'id' | 'patientId' | 'medications' | 'sourceEncounterId'>,
   invoices: Invoice[]
 ): { invoice: Invoice; items: Invoice['items'] } | undefined {
   const eligibleInvoices = invoices
@@ -67,7 +68,7 @@ function findPrescriptionInvoice(
 }
 
 export function getPrescriptionBillingStatus(
-  prescription: Pick<Prescription, 'id' | 'patientId' | 'medications'>,
+  prescription: Pick<Prescription, 'id' | 'patientId' | 'medications' | 'sourceEncounterId'>,
   invoices: Invoice[]
 ): PrescriptionBillingStatus {
   const match = findPrescriptionInvoice(prescription, invoices);
@@ -77,6 +78,18 @@ export function getPrescriptionBillingStatus(
 
   const { invoice, items } = match;
   const prescriptionAmount = items.reduce((total, item) => total + lineAmount(item.price, item.qty), 0);
+  const hasOtherUnsettledVisitInvoices = Boolean(
+    invoice.billingMode !== 'station_by_station' &&
+    (prescription.sourceEncounterId || invoice.encounterId) &&
+    invoices.some(otherInvoice =>
+      otherInvoice.id !== invoice.id &&
+      otherInvoice.encounterId === (prescription.sourceEncounterId || invoice.encounterId) &&
+      !['paid', 'deferred', 'voided'].includes(otherInvoice.status)
+    )
+  );
+  if (invoice.billingReady === false || hasOtherUnsettledVisitInvoices) {
+    return { state: 'awaiting_other_services', canDispense: false, invoice, amountDue: 0 };
+  }
   if (prescriptionAmount <= 0 || invoice.status === 'paid' || invoice.status === 'deferred') {
     return { state: 'ready', canDispense: true, invoice, amountDue: 0 };
   }

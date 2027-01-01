@@ -17,6 +17,7 @@ export const clinicSettingsTable = pgTable('clinic_settings', {
   defaultConsultationFee: numeric('default_consultation_fee', { precision: 12, scale: 2 }).default('1500'),
   defaultRegistrationFee: numeric('default_registration_fee', { precision: 12, scale: 2 }).default('0'),
   defaultArtAccessFee: numeric('default_art_access_fee', { precision: 12, scale: 2 }).default('1500'),
+  opdBillingMode: text('opd_billing_mode').notNull().default('consolidated'),
   customConsultationServices: jsonb('custom_consultation_services'),
   customProcedures: jsonb('custom_procedures'),
   customLabTests: jsonb('custom_lab_tests'),
@@ -121,6 +122,7 @@ export const encountersTable = pgTable('encounters', {
   checkInTime: timestamp('check_in_time').defaultNow().notNull(),
   checkOutTime: timestamp('check_out_time'),
   insuranceVerification: jsonb('insurance_verification'),
+  billingMode: text('billing_mode'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_encounters_patient_id').on(t.patientId),
@@ -154,6 +156,7 @@ export const vitalsTable = pgTable('vitals', {
 export const labTestsTable = pgTable('lab_tests', {
   id: text('id').primaryKey(),
   patientId: text('patient_id').notNull(), // May be P-OTC-* for walk-in lab orders
+  encounterId: text('encounter_id'),
   testName: text('test_name').notNull(),
   status: text('status').notNull().default('ordered'),
   orderedAt: text('ordered_at').notNull(),
@@ -166,6 +169,7 @@ export const labTestsTable = pgTable('lab_tests', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_lab_tests_patient_id').on(t.patientId),
+  index('idx_lab_tests_encounter_id').on(t.encounterId),
   index('idx_lab_tests_status').on(t.status),
   index('idx_lab_tests_created_at').on(t.createdAt),
 ]);
@@ -290,6 +294,9 @@ export const invoicesTable = pgTable('invoices', {
   waiverReason: text('waiver_reason'),
   department: text('department'),
   encounterId: text('encounter_id'),
+  billingReady: boolean('billing_ready').notNull().default(true),
+  billingStation: text('billing_station'),
+  billingMode: text('billing_mode'),
   paymentMethod: text('payment_method'),
   dueDate: timestamp('due_date'),
   guarantorName: text('guarantor_name'),

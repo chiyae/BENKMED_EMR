@@ -454,7 +454,12 @@ export default function BillingFinance({
   };
 
   // Invoices list filters
-  const pendingInvoices = invoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+  const pendingInvoices = invoices.filter(
+    invoice => (invoice.status === 'unpaid' || invoice.status === 'partial') && invoice.billingReady !== false
+  );
+  const collectingConsolidatedBills = invoices.filter(
+    invoice => invoice.billingReady === false && invoice.status !== 'voided' && invoice.status !== 'paid'
+  ).length;
   const deferredInvoices = invoices.filter(i => i.status === 'deferred');
 
   // Credit Ledger receivables and metrics
@@ -1323,6 +1328,12 @@ export default function BillingFinance({
           <span>Direct OTC sale &amp; lab</span>
         </button>
       </div>
+
+      {collectingConsolidatedBills > 0 && (
+        <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-slate-800 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" role="status">
+          {collectingConsolidatedBills} consolidated {collectingConsolidatedBills === 1 ? 'bill is' : 'bills are'} still collecting station charges and cannot be settled yet.
+        </div>
+      )}
 
       {otcSuccessMsg && (
         <div className="p-3 rounded-[10px] bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs font-medium flex items-center justify-between">

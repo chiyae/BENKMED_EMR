@@ -38,4 +38,35 @@ describe('createConsultationInvoice', () => {
       prescriptionItemIndex: 0
     });
   });
+
+  it('includes selected procedure charges in the consultation invoice', () => {
+    const invoice = createConsultationInvoice({
+      id: 'INV-C-2',
+      patientId: 'P-1',
+      patientName: 'Patient One',
+      createdAt: '2025-01-01T10:00:00Z',
+      consultationItem: {
+        id: 'CONSULT-2',
+        description: 'Clinical consultation',
+        type: 'consultation',
+        price: 1200,
+        qty: 1
+      },
+      prescriptionItems: [],
+      procedureItems: [
+        {
+          id: 'PROC-1',
+          description: 'Wound dressing',
+          type: 'procedures',
+          price: 400,
+          qty: 1
+        }
+      ],
+      insuranceProvider: null
+    });
+
+    expect(invoice.items).toHaveLength(2);
+    expect(invoice.totalAmount).toBe(1600);
+    expect(invoice.items[1]).toMatchObject({ id: 'PROC-1', type: 'procedures' });
+  });
 });

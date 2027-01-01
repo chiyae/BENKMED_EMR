@@ -940,6 +940,8 @@ export default function PharmacyModule({
                         ? 'Billing: Copay due'
                         : billingStatus.state === 'awaiting_payment'
                           ? 'Billing: Payment due'
+                          : billingStatus.state === 'awaiting_other_services'
+                            ? 'Billing: Visit charges still collecting'
                           : 'Billing: Not processed',
                   tone: billingStatus.canDispense
                     ? 'paid'
@@ -1350,6 +1352,8 @@ export default function PharmacyModule({
                         <span>
                           {billingStatus.state === 'not_billed'
                             ? 'This prescription has not been processed in Billing.'
+                            : billingStatus.state === 'awaiting_other_services'
+                              ? 'This consolidated visit bill is still collecting charges from other stations. Wait for Billing to finalize it before dispensing.'
                             : `Complete the prescription billing requirement before dispensing${
                                 billingStatus.amountDue > 0
                                   ? ` (remaining: ${currency} ${billingStatus.amountDue.toLocaleString()})`

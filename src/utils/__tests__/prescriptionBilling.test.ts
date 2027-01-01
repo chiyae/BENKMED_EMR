@@ -86,6 +86,80 @@ describe('getPrescriptionBillingStatus', () => {
     ).toMatchObject({ state: 'ready', canDispense: true });
   });
 
+  it('blocks dispensing while a consolidated visit invoice is still collecting station charges', () => {
+    expect(
+      getPrescriptionBillingStatus(
+        prescription,
+        [makeInvoice({ status: 'paid', paidAmount: 1500, billingReady: false })]
+      )
+    ).toMatchObject({
+      state: 'awaiting_other_services',
+      canDispense: false
+    });
+  });
+
+  it('blocks dispensing until all station invoices for the encounter are settled', () => {
+    const prescriptionWithEncounter = {
+      ...prescription,
+      sourceEncounterId: 'ENC-1'
+    };
+    expect(
+      getPrescriptionBillingStatus(prescriptionWithEncounter, [
+        makeInvoice({
+          paidAmount: 1500,
+          status: 'paid',
+          encounterId: 'ENC-1',
+          items: [
+            {
+              id: 'ITEM-1',
+              description: 'Amoxicillin',
+              type: 'pharmacy',
+              price: 100,
+              qty: 15,
+              prescriptionId: 'RX-1',
+              patientCopayAmount: 20
+            }
+          ]
+        }),
+        makeInvoice({
+          id: 'INV-LAB',
+          status: 'unpaid',
+          encounterId: 'ENC-1',
+          items: [{ id: 'LAB-1', description: 'CBC', type: 'lab', price: 50, qty: 1 }],
+          totalAmount: 50
+        })
+      ])
+    ).toMatchObject({
+      state: 'awaiting_other_services',
+      canDispense: false
+    });
+  });
+
+  it('keeps station billing local to the pharmacy bill instead of blocking on another station', () => {
+    const prescriptionWithEncounter = {
+      ...prescription,
+      sourceEncounterId: 'ENC-1'
+    };
+    expect(
+      getPrescriptionBillingStatus(prescriptionWithEncounter, [
+        makeInvoice({
+          paidAmount: 1500,
+          status: 'paid',
+          encounterId: 'ENC-1',
+          billingMode: 'station_by_station'
+        }),
+        makeInvoice({
+          id: 'INV-LAB',
+          status: 'unpaid',
+          encounterId: 'ENC-1',
+          billingMode: 'station_by_station',
+          items: [{ id: 'LAB-1', description: 'CBC', type: 'lab', price: 50, qty: 1 }],
+          totalAmount: 50
+        })
+      ])
+    ).toMatchObject({ state: 'ready', canDispense: true });
+  });
+
   it('allows an insured prescription after its copay is covered, without claim settlement', () => {
     const insuredInvoice = makeInvoice({
       insuranceProviderId: 'INS-MASM',

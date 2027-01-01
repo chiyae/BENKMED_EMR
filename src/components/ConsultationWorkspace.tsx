@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-react';
 import { PrescriptionAssistModal } from './PrescriptionAssistModal';
 import {
   ClinicSettings,
+  ClinicalServiceItem,
   Consultation,
   ConsultationDraft,
   InsuranceProvider,
@@ -45,6 +46,7 @@ export interface ConsultationSubmission {
   notes: string;
   prescribedDrugs: PrescriptionItem[];
   orderedLabTests: AvailableLabOption[];
+  orderedProcedures: ClinicalServiceItem[];
   amendmentReason?: string;
 }
 
@@ -60,6 +62,7 @@ interface ConsultationWorkspaceProps {
   symptomsList?: string[];
   diagnosesList?: string[];
   availableLabs: AvailableLabOption[];
+  availableProcedures: ClinicalServiceItem[];
   existingDraft?: ConsultationDraft;
   editingConsultation?: Consultation;
   currency: string;
@@ -239,6 +242,7 @@ export default function ConsultationWorkspace({
   symptomsList = [],
   diagnosesList = [],
   availableLabs,
+  availableProcedures,
   existingDraft,
   editingConsultation,
   currency,
@@ -277,6 +281,9 @@ export default function ConsultationWorkspace({
 
   // Section 3: Lab orders
   const [selectedLabNames, setSelectedLabNames] = useState<Record<string, boolean>>({});
+  const [selectedProcedureIds, setSelectedProcedureIds] = useState<string[]>(
+    () => existingDraft?.orderedProcedures?.map((procedure) => procedure.id) || []
+  );
 
   // Section 4: Prescription
   const [isManualDrug, setIsManualDrug] = useState(false);
@@ -311,6 +318,7 @@ export default function ConsultationWorkspace({
     setSickEnabled(Boolean(existingDraft?.sickOffDays && existingDraft.sickOffDays > 0));
     setSickDays(existingDraft?.sickOffDays && existingDraft.sickOffDays > 0 ? existingDraft.sickOffDays : 2);
     setSelectedLabNames({});
+    setSelectedProcedureIds(existingDraft?.orderedProcedures?.map((procedure) => procedure.id) || []);
     setCSym('');
     setCVal('');
     setDName('');
@@ -519,6 +527,10 @@ export default function ConsultationWorkspace({
     () => availableLabs.filter((l) => Boolean(selectedLabNames[l.name])),
     [availableLabs, selectedLabNames]
   );
+  const orderedProcedures = useMemo(
+    () => availableProcedures.filter((procedure) => selectedProcedureIds.includes(procedure.id)),
+    [availableProcedures, selectedProcedureIds]
+  );
   const completedLabsCount = patientLabsDesc.filter((l) => l.status === 'completed').length;
 
   // Prescription logic
@@ -726,6 +738,7 @@ export default function ConsultationWorkspace({
       sickOffDays: sickEnabled ? sickDays : undefined,
       notes: buildPlanText(),
       prescribedDrugs: rxList,
+      orderedProcedures,
     });
     setFlash('Draft saved. The patient stays in the queue.');
   };
@@ -774,6 +787,7 @@ export default function ConsultationWorkspace({
       notes: finalPlan,
       prescribedDrugs: rxList,
       orderedLabTests,
+      orderedProcedures,
       amendmentReason: editingConsultation ? amendmentReason.trim() : undefined,
     });
 

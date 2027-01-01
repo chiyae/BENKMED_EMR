@@ -99,10 +99,28 @@ export async function ensureInsuranceCoverageColumns(): Promise<void> {
         sql.raw(`ALTER TABLE "encounters" ADD COLUMN IF NOT EXISTS "insurance_verification" jsonb;`)
       );
       await db.execute(
+        sql.raw(`ALTER TABLE "encounters" ADD COLUMN IF NOT EXISTS "billing_mode" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "lab_tests" ADD COLUMN IF NOT EXISTS "encounter_id" text;`)
+      );
+      await db.execute(
         sql.raw(`ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "insurance_coverage" jsonb;`)
       );
       await db.execute(
         sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "encounter_id" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "billing_ready" boolean NOT NULL DEFAULT true;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "billing_station" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "billing_mode" text;`)
+      );
+      await db.execute(
+        sql.raw(`ALTER TABLE "clinic_settings" ADD COLUMN IF NOT EXISTS "opd_billing_mode" text NOT NULL DEFAULT 'consolidated';`)
       );
       insuranceCoverageColumnsEnsured = true;
     } finally {

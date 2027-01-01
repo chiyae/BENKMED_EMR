@@ -8,6 +8,7 @@ interface ConsultationInvoiceInput {
   createdAt: string;
   consultationItem: InvoiceItem;
   prescriptionItems: InvoiceItem[];
+  procedureItems?: InvoiceItem[];
   insuranceProviderId?: string;
   insuranceProviderName?: string;
   insurancePolicyNumber?: string;
@@ -24,6 +25,7 @@ export function createConsultationInvoice({
   createdAt,
   consultationItem,
   prescriptionItems,
+  procedureItems = [],
   insuranceProviderId,
   insuranceProviderName,
   insurancePolicyNumber,
@@ -33,7 +35,7 @@ export function createConsultationInvoice({
   encounterId
 }: ConsultationInvoiceInput): Invoice {
   const allocation = allocateInsuranceCoverage(
-    [consultationItem, ...prescriptionItems],
+    [consultationItem, ...procedureItems, ...prescriptionItems],
     insuranceProvider,
     insuranceVerification,
     remainingCoverAmount
